@@ -42,6 +42,11 @@ HOST_PACKAGES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 )
 
 
+#: Packages whose host copy was probed and refused this session, so that
+#: :func:`release_rejected` can drop a later re-import of it (see there).
+_REJECTED: set = set()
+
+
 def _version_tuple(text: str) -> Tuple[int, ...]:
     parts = []
     for piece in str(text).split("."):
@@ -120,15 +125,36 @@ def adopt_host_libs(deps_dir: str) -> List[str]:
                 continue
             version = _probe(name, floor, submodules)
             if version is None:
-                if loaded is None:
+                if loaded is None:  # QGIS itself never imported it: ours to undo
                     _forget(name)
+                    _REJECTED.add(name)
                 continue
+            _REJECTED.discard(name)
             kept.append(f"{name} {version}")
     finally:
         sys.path[:] = saved
     if kept:
         _log.info("Using QGIS's own %s", ", ".join(kept))
     return kept
+
+
+def release_rejected(deps_dir: str) -> List[str]:
+    """Drop host copies of refused packages that were imported again since.
+
+    The bootstrap's import check (``_find_missing``) imports each package by
+    its top-level name only. On a fresh install the deps folder is still
+    empty, so that re-imports the very host copy :func:`adopt_host_libs` just
+    refused (a pyarrow without ``dataset``, say), and it would then shadow the
+    pinned copy pip installs next. Called once pip is done, with the deps
+    folder first on ``sys.path``, so the next import finds the pinned copy.
+    """
+    dropped = []
+    for name in sorted(_REJECTED):
+        module = sys.modules.get(name)
+        if module is not None and not _loaded_from(module, deps_dir):
+            _forget(name)
+            dropped.append(name)
+    return dropped
 
 
 def _host_has(name: str) -> bool:

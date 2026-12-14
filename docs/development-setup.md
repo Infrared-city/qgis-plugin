@@ -115,7 +115,8 @@ The same steps, different places and one trap per step:
   battle-scars (2026-10-07).
 - QGIS ships its own numpy, pyarrow and shapely, and the bootstrap uses them
   (`utils/host_libs.py`, logged as "Using QGIS's own …"). The deps folder still
-  gets pinned copies, but they are never imported while QGIS's work. A test
+  gets pinned copies; they are imported only for a package QGIS lacks, ships
+  broken, or ships below the SDK's minimum. A test
   that puts the deps folder first WITHOUT calling `adopt_host_libs` first does
   not reproduce QGIS (battle-scars 2026-12-14).
 - A headless `QgsApplication` does not use your profile: its settings

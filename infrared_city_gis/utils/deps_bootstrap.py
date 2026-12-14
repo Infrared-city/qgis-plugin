@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from .host_libs import adopt_host_libs
+from .host_libs import adopt_host_libs, release_rejected
 
 # Stdlib logging, deliberately not ..infrared_logger: that module imports
 # structlog, which is one of the packages this bootstrap installs. As a child of
@@ -354,6 +354,8 @@ def ensure_deps(plugin_name: str = "infrared_city_gis") -> None:
     missing = _find_missing(reqs)
     if missing:
         _pip_install(_with_pins(missing, reqs))
+    # _find_missing may have re-imported a host copy adopt_host_libs refused.
+    release_rejected(str(_deps_dir()))
     try:
         if not _find_missing(reqs):
             _marker().write_text("ok", encoding="utf-8")

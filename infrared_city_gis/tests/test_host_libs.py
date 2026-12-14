@@ -36,6 +36,7 @@ def two_copies(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(host))
     yield host, deps
     host_libs._forget(PKG)
+    host_libs._REJECTED.discard(PKG)
 
 
 def _import_after_deps_go_first(deps):
@@ -64,6 +65,31 @@ def test_a_broken_host_copy_falls_back_to_deps(two_copies):
     assert host_libs.adopt_host_libs(str(deps)) == []
     assert PKG not in sys.modules, "the broken probe must be undone"
     assert _import_after_deps_go_first(deps) == "9.0"
+
+
+def test_a_refused_host_copy_reimported_by_the_import_check_is_released(two_copies):
+    """Fresh install: the import check re-imports the refused host copy before
+    pip fills the deps folder. Once pip is done, the pinned copy must win."""
+    host, deps = two_copies
+    _package(host, "2.5", broken_sub=True)
+    assert host_libs.adopt_host_libs(str(deps)) == []
+
+    assert __import__(PKG).__version__ == "2.5"   # _find_missing, deps still empty
+    sys.path.insert(0, str(deps))                 # pip filled it, deps first
+    try:
+        assert host_libs.release_rejected(str(deps)) == [PKG]
+        assert __import__(PKG).__version__ == "9.0"
+        assert host_libs.release_rejected(str(deps)) == [], "the deps copy is kept"
+    finally:
+        sys.path.remove(str(deps))
+
+
+def test_a_kept_host_copy_is_never_released(two_copies):
+    host, deps = two_copies
+    _package(host, "2.5")
+    host_libs.adopt_host_libs(str(deps))
+    assert host_libs.release_rejected(str(deps)) == []
+    assert sys.modules[PKG].__version__ == "2.5"
 
 
 def test_a_host_copy_below_the_floor_falls_back_to_deps(two_copies):
