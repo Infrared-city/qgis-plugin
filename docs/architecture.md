@@ -41,6 +41,7 @@ infrared_city_gis/
 │   ├── secret_manager.py    # API key storage (QSettings, env override)
 │   ├── converter.py         # Geometry conversion
 │   ├── feature_height.py    # Building height heuristics
+│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + footprint coverage note
 │   ├── epw_query.py         # Weather data via SDK weather client (+ epw_parser.py for local EPW upload)
 │   └── _geometry_io.py      # Geometry serialization helpers
 ├── models/                  # Domain models
@@ -61,6 +62,7 @@ infrared_city_gis/
 | `services/fetch.py` | Pulls building footprints from the Infrared City buildings API (`POST /v2/buildings`, GeoJson), single request with a 512 m-tile fallback |
 | `services/sdk_runner.py` | Submits area simulations through the SDK (`client.run_area`; `area_poller` then polls `check_area_state` and merges with `merge_area_jobs`), passing buildings + trees + ground materials |
 | `services/sdk_single_tile.py` | Single-tile simulation (`analyses.execute`) with the same inputs embedded in the payload |
+| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: polygon layers in panel order, preselected from the tile pick (`SingleTileSelection.layer_id`) or the active layer, and a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
 | `services/ground_materials.py` | Material catalog (registry-driven, hardcoded fallback), `ground-*` layer discovery, collect + validate for simulation |
 | `services/ground_extent.py` | The three margins that decide how far past the user's selection a ground download reaches — `ground_read_margin_m()` (how far a tile reads beyond its centre), `ground_grid_overhang_m()` (how far outside the selection a tile centre can sit) and their sum `ground_context_margin_m()` — plus `fetch_polygon_with_context()` (what we ask the SDK to download) and `ground_envelope()` (what the collector may keep). The two must agree or the context is clipped before the run. Belongs in the SDK: infrared-core#1652 |
 | `services/ground_zorder.py` | `MATERIAL_Z_ORDER` and the per-material Z offsets, mirroring the platform's canonical stacking — the UTCI model raycasts downward with `multiple_hits=False`, so the highest surface wins where layers overlap |
@@ -98,7 +100,8 @@ User → Auth Dialog → key VERIFIED against the API before saving
                    → API key stored in QGIS settings
      → Select bbox / Select tile → Download buildings (POST /v2/buildings, GeoJson)
        (optional) Download ground materials → editable ground-* layers
-     → Configure simulation (analysis, time frame, EPW, tree-* layer,
+     → Configure simulation (analysis, time frame, EPW, Buildings layer —
+       chosen in the dialog, footprint coverage shown — tree-* layer,
        ticked ground-* layers)
      → SDK run_area + poll + merge_area_jobs (area) / analyses.execute (single tile)
        → poll job status → download result → render as raster layer
