@@ -85,8 +85,13 @@ for PROFILE in QGIS3 QGIS4; do
 done
 ```
 
-`numpy<2.5` is not optional: the deps folder goes to `sys.path[0]` and shadows
-QGIS's own numpy, and QGIS's scipy 1.15.3 requires `numpy<2.5`.
+`numpy<2.5` keeps a hand-seeded folder safe where it is used: the plugin
+prefers QGIS's own numpy, pyarrow and shapely (`utils/host_libs.py`), but a
+host that ships none, or one below the SDK's minimum, loads the deps copy, and
+QGIS's scipy 1.15.3 requires `numpy<2.5`. The one exception is a package QGIS
+itself imported before any plugin (numpy, on every build we know): that copy
+stays whatever its version, because nothing can unload it — `host_libs` only
+logs it.
 
 `pyarrow` and `shapely` are the `[geodata]` extra. Without them
 `ground_materials.get_area` raises `GeodataDependencyError`.
@@ -113,16 +118,30 @@ The same steps, different places and one trap per step:
 - A headless check of the ground read must `from osgeo import gdal` **before**
   anything pyarrow, because that is the order QGIS loads them in — see
   battle-scars (2026-10-07).
+- QGIS ships its own numpy, pyarrow and shapely, and the bootstrap uses them
+  (`utils/host_libs.py`, logged as "Using QGIS's own …"). The deps folder still
+  gets pinned copies; they are imported only for a package QGIS lacks, ships
+  broken, or ships below the SDK's minimum. A test
+  that puts the deps folder first WITHOUT calling `adopt_host_libs` first does
+  not reproduce QGIS (battle-scars 2026-12-14).
 - A headless `QgsApplication` does not use your profile: its settings
   directory is `%APPDATA%\python\profiles\default`, so the bootstrap there
   installs into a fresh, empty deps folder (a handy fresh-install test).
   Delete only `%APPDATA%\python\profiles` afterwards — `%APPDATA%\python` is
   the same folder as `%APPDATA%\Python`, which holds your user-site packages.
 
-Verify the way the bootstrap does, by importability:
+Verify the way the bootstrap does: QGIS's own copies first, then the deps
+folder. A bare `PYTHONPATH="$T"` puts the folder first and skips that step, so
+on Windows it imports the deps pyarrow, which QGIS itself never loads. Run it
+from the repo root:
 
 ```bash
-PYTHONPATH="$T" $PY -c "
+$PY -c "
+import sys
+from osgeo import gdal                      # as QGIS: GDAL (and arrow.dll) first
+from infrared_city_gis.utils.host_libs import adopt_host_libs
+print('from QGIS:', adopt_host_libs('$T'))
+sys.path.insert(0, '$T')
 import numpy, mapbox_earcut, structlog, infrared_sdk, pyarrow, shapely
 from infrared_sdk._internal.kernel_contract import require_kernel
 require_kernel()
