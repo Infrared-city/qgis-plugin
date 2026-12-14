@@ -50,6 +50,8 @@ infrared_city_gis/
 │   └── vegetation_types.py  # Tree catalog
 ├── visualization/           # Raster rendering / styles + ground-* layer display
 ├── utils/                   # Shared utilities
+│   ├── deps_bootstrap.py    # Installs requirements.txt into the profile's deps-<hash> folder at plugin load
+│   └── host_libs.py         # Prefers QGIS's own numpy/pyarrow/shapely over the deps copies
 └── i18n/                    # Translations (Qt .ts files)
 ```
 
@@ -69,6 +71,7 @@ infrared_city_gis/
 | `services/area_poller.py` | Polls long-running simulation job status until done |
 | `services/ground_material_reader.py` | Runs the Overture ground-material read (`ground_materials.get_area`) on a worker thread, with an explicit time budget; refuses a second read while one still runs |
 | `services/user_errors.py` | Turns any failure into what the user sees: title, plain summary, advice, and whether tokens were charged |
+| `utils/deps_bootstrap.py` + `utils/host_libs.py` | At plugin load: `adopt_host_libs` imports QGIS's own numpy, pyarrow (with `dataset`) and shapely and keeps each that meets the SDK's minimums, **before** the `deps-<hash>` folder goes first on `sys.path`; then pip installs what is missing (every `==` pin included) and `release_rejected` drops any refused host copy the import check pulled in again. Windows QGIS's GDAL loads its own arrow.dll, so a deps pyarrow cannot load next to it (INF-1312) |
 | `models/analysis.py` | Request/response shapes for each simulation type |
 | `visualization/` | Converts raw simulation arrays → QGIS-styled raster layers; renders downloaded `ground-*` layers with registry colors |
 
