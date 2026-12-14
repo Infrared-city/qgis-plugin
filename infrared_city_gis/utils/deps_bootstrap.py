@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from .host_libs import adopt_host_libs
+
 # Stdlib logging, deliberately not ..infrared_logger: that module imports
 # structlog, which is one of the packages this bootstrap installs. As a child of
 # the "InfraredCity" logger these records reach the plugin's log file once it is
@@ -176,6 +178,17 @@ def _find_missing(packages: List[str]) -> List[str]:
     return missing
 
 
+def _with_pins(missing: List[str], reqs: List[str]) -> List[str]:
+    """*missing* plus every exact (``==``) pin, so a pin always reaches pip.
+
+    ``_find_missing`` only asks whether a package imports. QGIS ships its own
+    pyarrow on Windows, so ``pyarrow==24.0.0`` never counted as missing and pip
+    resolved the SDK's ``pyarrow>=14`` to the newest release instead (INF-1312).
+    """
+    pins = [r for r in reqs if "==" in r and r not in missing]
+    return list(missing) + pins
+
+
 def _is_python_interpreter(exe: str) -> bool:
     """Verify a candidate path is actually a Python interpreter.
 
@@ -330,11 +343,17 @@ def ensure_deps(plugin_name: str = "infrared_city_gis") -> None:
 
     _cleanup_legacy_thirdparty()
     _cleanup_old_deps_dirs()
+    # Before the deps folder goes first on sys.path: QGIS's own numpy/pyarrow/
+    # shapely, where usable, must be the copies in sys.modules (see host_libs).
+    try:
+        adopt_host_libs(str(_deps_dir()))
+    except Exception as e:  # noqa: BLE001 - a probe must never stop the plugin loading
+        _log.warning("could not check QGIS's own numpy/pyarrow/shapely: %s", e)
     _ensure_sys_path()
     reqs = _read_requirements()
     missing = _find_missing(reqs)
     if missing:
-        _pip_install(missing)
+        _pip_install(_with_pins(missing, reqs))
     try:
         if not _find_missing(reqs):
             _marker().write_text("ok", encoding="utf-8")

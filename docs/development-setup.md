@@ -113,6 +113,11 @@ The same steps, different places and one trap per step:
 - A headless check of the ground read must `from osgeo import gdal` **before**
   anything pyarrow, because that is the order QGIS loads them in — see
   battle-scars (2026-10-07).
+- QGIS ships its own numpy, pyarrow and shapely, and the bootstrap uses them
+  (`utils/host_libs.py`, logged as "Using QGIS's own …"). The deps folder still
+  gets pinned copies, but they are never imported while QGIS's work. A test
+  that puts the deps folder first WITHOUT calling `adopt_host_libs` first does
+  not reproduce QGIS (battle-scars 2026-12-14).
 - A headless `QgsApplication` does not use your profile: its settings
   directory is `%APPDATA%\python\profiles\default`, so the bootstrap there
   installs into a fresh, empty deps folder (a handy fresh-install test).
