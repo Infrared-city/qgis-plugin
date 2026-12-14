@@ -57,6 +57,12 @@ Simulations run on 512 × 512 m tiles. You choose what to run in one of two ways
   **one job**: the dialog title reads
   *single tile (512×512 m) · 1 tile · ~10 tokens*.
 
+Either way, the **Buildings layer** dropdown in *Run simulation* decides
+which polygon layer is extruded as buildings. It starts on the layer you
+selected on, and the note under it says how much of the run area those
+footprints cover. Every cell under a footprint comes back without a value,
+so a block or parcel layer there leaves results only on the streets.
+
 While a tile is picked, the **Select tile** button stays pressed, and
 **Download ground materials** downloads exactly that tile. The tile stays
 picked until you run a simulation, click the pressed button again, clear the

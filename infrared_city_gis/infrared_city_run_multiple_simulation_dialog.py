@@ -24,7 +24,7 @@
 
 import os
 
-from qgis.core import Qgis
+from qgis.core import Qgis, QgsProject
 from qgis.PyQt import QtWidgets, uic
 from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.utils import iface
@@ -43,6 +43,11 @@ from .models.timeframes_parser import (
     SeasonalTimeFrameConfig,
 )
 from .services import single_tile_selection
+from .services.building_layer_picker import (
+    describe_coverage,
+    populate_building_layer_dropdown,
+    selected_building_layer,
+)
 from .services.fetch import fetch_weather_file_names
 from .services.geometry import (
     create_wgs84_geojson_polygon_from_selection,
@@ -298,6 +303,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
 
         # The polygon is only known now — refresh the area-dependent status
         # labels that were initialised empty during widget setup.
+        self._setup_building_layer(_armed)
         self._revalidate_trees()
         try:
             self._revalidate_ground_materials()
@@ -305,6 +311,29 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             pass  # older .ui without the ground-material widgets
 
         self._init_ok = True
+
+    def _setup_building_layer(self, armed):
+        """Fill the buildings dropdown, defaulting to the layer the selection is on.
+
+        The run used to pick its buildings layer by name, unseen; see
+        services/building_layer_picker for what that cost.
+        """
+        try:
+            combo = self.building_layer_dropdown
+        except AttributeError:
+            return  # older .ui without the widget: collect falls back by name
+        preferred = None
+        if armed is not None and armed.layer_id:
+            preferred = QgsProject.instance().mapLayer(armed.layer_id)
+        if preferred is None and iface is not None:
+            preferred = iface.activeLayer()  # an area selection lives on it
+        populate_building_layer_dropdown(combo, preferred)
+        combo.currentIndexChanged.connect(self._revalidate_building_layer)
+        self._revalidate_building_layer()
+
+    def _revalidate_building_layer(self, *args):
+        layer = selected_building_layer(self.building_layer_dropdown)
+        self.building_layer_info.setText(describe_coverage(layer, self.polygon))
 
     def _on_use_catalog_toggled(self, checked):
         self.use_tree_catalog_type = bool(checked)
@@ -860,11 +889,24 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             # backend (untagged → broadleaf), so nothing is ever un-typeable.
             self._revalidate_trees()
 
-            # Collect buildings from the active QGIS layer instead of the
-            # SDK's Mapbox fetch — same return type (AreaBuildings, in
+            # Collect buildings from the layer chosen in the dialog instead of
+            # the SDK's fetch — same return type (AreaBuildings, in
             # polygon-bbox-SW frame), so it plugs straight into
             # run_area_and_wait(buildings=area.buildings) below.
-            area = collect_qgis_area_buildings(self.polygon)
+            try:
+                building_layer = selected_building_layer(self.building_layer_dropdown)
+            except AttributeError:
+                building_layer = None  # older .ui: collect falls back by name
+            else:
+                if building_layer is None:
+                    logger.warning("Run simulation refused: no buildings layer chosen")
+                    QMessageBox.warning(
+                        self, "No Buildings Layer",
+                        "Choose the polygon layer that holds your buildings "
+                        "under 'Buildings layer', then run again.",
+                    )
+                    return
+            area = collect_qgis_area_buildings(self.polygon, layer=building_layer)
             logger.info("Total buildings (from QGIS): %s", area.total_buildings)
 
             # Async path: submit jobs, hand off to a QTimer-driven poller,
