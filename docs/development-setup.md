@@ -88,7 +88,10 @@ done
 `numpy<2.5` keeps a hand-seeded folder safe where it is used: the plugin
 prefers QGIS's own numpy, pyarrow and shapely (`utils/host_libs.py`), but a
 host that ships none, or one below the SDK's minimum, loads the deps copy, and
-QGIS's scipy 1.15.3 requires `numpy<2.5`.
+QGIS's scipy 1.15.3 requires `numpy<2.5`. The one exception is a package QGIS
+itself imported before any plugin (numpy, on every build we know): that copy
+stays whatever its version, because nothing can unload it — `host_libs` only
+logs it.
 
 `pyarrow` and `shapely` are the `[geodata]` extra. Without them
 `ground_materials.get_area` raises `GeodataDependencyError`.
