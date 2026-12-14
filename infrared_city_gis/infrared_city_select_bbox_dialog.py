@@ -228,6 +228,7 @@ class InfraredCitySelectBBoxDialog(QtWidgets.QDialog, FORM_CLASS):
                 bbox=(w, s, e, n),
                 crs="EPSG:4326",
                 building_count=count,
+                layer_id=ref_layer.id(),
             )
             self.bbox = (w, s, e, n)
             self.crs = "EPSG:4326"

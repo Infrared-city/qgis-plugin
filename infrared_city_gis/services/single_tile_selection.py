@@ -42,6 +42,7 @@ class SingleTileSelection:
     bbox: Tuple[float, float, float, float]  # (west, south, east, north) WGS84
     crs: str               # always "EPSG:4326"
     building_count: int    # how many features were highlighted at pick time
+    layer_id: str = ""     # the layer the pick was made on: the run's default buildings
 
 
 _PENDING: Optional[SingleTileSelection] = None
@@ -79,6 +80,7 @@ def set_selection(
     bbox,
     crs: str = "EPSG:4326",
     building_count: int = 0,
+    layer_id: str = "",
 ) -> None:
     """Arm a freshly picked tile, replacing any previous one."""
     global _PENDING
@@ -89,6 +91,7 @@ def set_selection(
         bbox=tuple(bbox),  # type: ignore[arg-type]
         crs=crs,
         building_count=int(building_count),
+        layer_id=str(layer_id or ""),
     )
     _notify()
 

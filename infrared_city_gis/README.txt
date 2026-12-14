@@ -46,6 +46,11 @@ click is picked (the buildings layer must be active). The button stays pressed
 until you run a simulation, click it again, clear the selection, or save a
 different API key. Download ground materials uses the picked tile too.
 
+Either way, "Buildings layer" in Run simulation decides which polygon layer
+is extruded as buildings; it starts on the layer you selected on. Cells under
+those footprints come back without a value, so a block or parcel layer there
+leaves results only on the streets.
+
 Contact
 -------
 connectors@infrared.city

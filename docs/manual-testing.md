@@ -113,6 +113,12 @@ charge. Submitting a simulation ends the mode; a ground-material download does n
 
 - ☐ Select an area **> 100 tiles**. Expect a clear error / "select a smaller area" and the run **blocked** (same 100-tile cap as the ground-material download).
 
+### 5c2. Buildings layer
+
+- ☐ With two polygon layers (your buildings and, say, a parcel or block layer), make the **parcel** layer active, pick a tile on the **buildings** layer, open Run Simulation. Expect **Buildings layer** preselected on the buildings layer, and a note like *"N features cover 25% of the run area."*
+- ☐ Switch the dropdown to the parcel layer. Expect the note to warn that the coverage is more than buildings usually cover (above 60%). Switch back and run: the log line `collect_qgis_area_buildings: layer='…'` names the chosen layer, and the result has values on open ground between buildings, not only on the streets.
+- ☐ Area mode: select buildings on a layer, open Run Simulation. Expect that layer preselected.
+
 ### 5d. Analysis-type option visibility (important)
 
 Change the **analysis type** and confirm the **Tree layer** and **Ground
