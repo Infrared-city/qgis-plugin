@@ -84,6 +84,27 @@ def test_a_refused_host_copy_reimported_by_the_import_check_is_released(two_copi
         sys.path.remove(str(deps))
 
 
+def test_a_refused_host_copy_with_no_deps_copy_counts_as_missing(two_copies, tmp_path):
+    """No pip run would ever install the pin otherwise: the refused host copy
+    still imports by its top-level name."""
+    host, deps = two_copies
+    _package(host, "2.5", broken_sub=True)
+    host_libs.adopt_host_libs(str(deps))
+
+    assert host_libs.refused_without_copy(str(deps)) == [], "deps has its copy"
+    assert host_libs.refused_without_copy(str(tmp_path / "empty")) == [PKG]
+
+
+def test_refused_packages_reach_pip_with_their_pin():
+    reqs = ["numpy>=1.23.0", "pyarrow==24.0.0"]
+    assert deps_bootstrap._add_refused([], ["pyarrow", "shapely"], reqs) == [
+        "pyarrow==24.0.0", "shapely",
+    ]
+    assert deps_bootstrap._add_refused(["pyarrow==24.0.0"], ["pyarrow"], reqs) == [
+        "pyarrow==24.0.0",
+    ]
+
+
 def test_a_kept_host_copy_is_never_released(two_copies):
     host, deps = two_copies
     _package(host, "2.5")

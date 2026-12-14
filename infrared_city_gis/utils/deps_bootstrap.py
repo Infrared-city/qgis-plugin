@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from .host_libs import adopt_host_libs, release_rejected
+from .host_libs import adopt_host_libs, refused_without_copy, release_rejected
 
 # Stdlib logging, deliberately not ..infrared_logger: that module imports
 # structlog, which is one of the packages this bootstrap installs. As a child of
@@ -189,6 +189,20 @@ def _with_pins(missing: List[str], reqs: List[str]) -> List[str]:
     return list(missing) + pins
 
 
+def _add_refused(missing: List[str], refused: List[str], reqs: List[str]) -> List[str]:
+    """*missing* plus a spec for each refused host package with no deps copy.
+
+    The spec is the requirement line naming the package (its pin), else the
+    bare name: shapely comes in through the SDK's extra, not requirements.txt.
+    """
+    out = list(missing)
+    for name in refused:
+        spec = next((r for r in reqs if _base_pkg_name(r) == name), name)
+        if spec not in out:
+            out.append(spec)
+    return out
+
+
 def _is_python_interpreter(exe: str) -> bool:
     """Verify a candidate path is actually a Python interpreter.
 
@@ -351,7 +365,7 @@ def ensure_deps(plugin_name: str = "infrared_city_gis") -> None:
         _log.warning("could not check QGIS's own numpy/pyarrow/shapely: %s", e)
     _ensure_sys_path()
     reqs = _read_requirements()
-    missing = _find_missing(reqs)
+    missing = _add_refused(_find_missing(reqs), refused_without_copy(str(_deps_dir())), reqs)
     if missing:
         _pip_install(_with_pins(missing, reqs))
     # _find_missing may have re-imported a host copy adopt_host_libs refused.

@@ -138,6 +138,19 @@ def adopt_host_libs(deps_dir: str) -> List[str]:
     return kept
 
 
+def refused_without_copy(deps_dir: str) -> List[str]:
+    """Refused host packages that have no copy of their own in *deps_dir*.
+
+    ``_find_missing`` would count such a package as present, because the
+    refused host copy still imports by its top-level name, so pip would never
+    install the pinned one: say a pyarrow without ``dataset`` and a deps folder
+    whose pyarrow was deleted by hand. The bootstrap adds these to what it
+    installs.
+    """
+    return [name for name in sorted(_REJECTED)
+            if not os.path.isdir(os.path.join(deps_dir, name))]
+
+
 def release_rejected(deps_dir: str) -> List[str]:
     """Drop host copies of refused packages that were imported again since.
 
