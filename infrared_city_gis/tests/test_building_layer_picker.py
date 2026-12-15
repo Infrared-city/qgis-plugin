@@ -1,0 +1,206 @@
+"""The run's buildings come from a layer the user can see and change.
+
+A run used to find its buildings layer by name, unseen: the active layer if it
+held "building", otherwise the first layer in the project that did. With a block
+layer among several "building" layers, every cell inside the blocks came back
+without a value and the UTCI map showed only the streets. Then the dropdown that
+replaced it offered every polygon layer, and a tile pick could fail on the wrong
+active layer although the right one was in the project.
+
+These tests pin the rules: only polygon layers with "building" in the name AND
+features in the run area are offered, each with its count; with none, the note
+says what every layer lacks; and a layer covering far more ground than
+buildings do gets a warning.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.qgis
+
+LON, LAT = 16.373, 48.215
+D = 0.001  # ~111 m north-south, ~74 m east-west at this latitude
+
+
+def _square(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+
+
+def _layer(name, rings):
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsVectorLayer
+
+    layer = QgsVectorLayer("Polygon?crs=EPSG:4326", name, "memory")
+    feats = []
+    for ring in rings:
+        f = QgsFeature()
+        f.setGeometry(QgsGeometry.fromPolygonXY([[QgsPointXY(x, y) for x, y in ring]]))
+        feats.append(f)
+    layer.dataProvider().addFeatures(feats)
+    return layer
+
+
+@pytest.fixture
+def project(qgis_app):
+    from qgis.core import QgsProject
+
+    proj = QgsProject.instance()
+    proj.clear()
+    yield proj
+    proj.clear()
+
+
+def _run_area():
+    return {"type": "Polygon",
+            "coordinates": [_square(LON, LAT, LON + D, LAT + D)]}
+
+
+INSIDE = _square(LON + D / 4, LAT + D / 4, LON + D / 2, LAT + D / 2)
+FAR = _square(LON + 20 * D, LAT, LON + 21 * D, LAT + D)  # ~1.5 km east
+
+
+def test_a_candidate_needs_the_name_the_polygons_and_features_in_the_area(project):
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsVectorLayer
+
+    from infrared_city_gis.services.building_layer_picker import building_candidates
+
+    here = _layer("Infrared City Buildings", [INSIDE, INSIDE])
+    elsewhere = _layer("Infrared City Buildings 2", [FAR])
+    unnamed = _layer("footprints", [INSIDE])
+    points = QgsVectorLayer("Point?crs=EPSG:4326", "building_entrances", "memory")
+    f = QgsFeature()
+    f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(LON + D / 3, LAT + D / 3)))
+    points.dataProvider().addFeatures([f])
+    project.addMapLayers([elsewhere, unnamed, points, here])
+
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == [(here, 2)]
+    assert "'Infrared City Buildings 2': no features in this area" in rejected
+    assert "'building_entrances': not a polygon layer" in rejected
+    # A layer without the name is only pointed at when nothing qualifies.
+    assert not any("footprints" in r for r in rejected)
+
+
+def test_with_no_candidate_the_note_says_what_each_layer_lacks(project):
+    from infrared_city_gis.services.building_layer_picker import (
+        building_candidates,
+        no_candidate_note,
+    )
+
+    project.addMapLayers([_layer("Infrared City Buildings", [FAR]),
+                          _layer("footprints", [INSIDE])])
+
+    candidates, rejected = building_candidates(_run_area())
+    note = no_candidate_note(rejected)
+    assert candidates == []
+    assert note.startswith("No buildings layer for this area.")
+    assert "'Infrared City Buildings': no features in this area" in note
+    assert "'footprints': 1 feature here, but no \"building\" in its name" in note
+
+
+def test_an_empty_project_gets_the_note_too(project):
+    from infrared_city_gis.services.building_layer_picker import (
+        building_candidates,
+        no_candidate_note,
+    )
+
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == []
+    assert "no polygon layer" in no_candidate_note(rejected)
+
+
+def test_the_default_is_the_preferred_candidate_else_the_fullest(project):
+    from infrared_city_gis.services.building_layer_picker import (
+        building_candidates,
+        default_building_layer,
+    )
+
+    few = _layer("buildings_lidar_2m", [INSIDE])
+    many = _layer("buildings_osm", [INSIDE, INSIDE, INSIDE])
+    elsewhere = _layer("buildings_far", [FAR])
+    project.addMapLayers([few, many, elsewhere])
+
+    candidates, _ = building_candidates(_run_area())
+    assert default_building_layer(candidates, few) is few
+    assert default_building_layer(candidates, None) is many
+    # A preferred layer that is not a candidate (no features here) is passed over.
+    assert default_building_layer(candidates, elsewhere) is many
+
+
+def test_the_dropdown_shows_each_count_so_same_names_differ(project):
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+        selected_building_layer,
+    )
+
+    one = _layer("Infrared City Buildings", [INSIDE])
+    three = _layer("Infrared City Buildings", [INSIDE, INSIDE, INSIDE])
+    project.addMapLayers([one, three])
+
+    combo = QComboBox()
+    chosen, _ = populate_building_layer_dropdown(combo, _run_area())
+    labels = sorted(combo.itemText(i) for i in range(combo.count()))
+    assert labels == ["Infrared City Buildings — 1 in area",
+                      "Infrared City Buildings — 3 in area"]
+    assert chosen is three and selected_building_layer(combo) is three
+
+
+def test_with_no_candidate_the_dropdown_is_empty(project):
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+        selected_building_layer,
+    )
+
+    project.addMapLayer(_layer("Infrared City Buildings", [FAR]))
+    combo = QComboBox()
+    chosen, rejected = populate_building_layer_dropdown(combo, _run_area())
+    assert chosen is None and combo.count() == 0
+    assert selected_building_layer(combo) is None
+    assert rejected
+
+
+def test_coverage_of_footprints(project):
+    from infrared_city_gis.services.building_layer_picker import footprint_coverage
+
+    # One footprint over the south-west quarter of the run area, one outside.
+    quarter = _square(LON, LAT, LON + D / 2, LAT + D / 2)
+    outside = _square(LON + 2 * D, LAT, LON + 3 * D, LAT + D)
+    layer = _layer("buildings_site", [quarter, outside])
+    project.addMapLayer(layer)
+
+    count, share = footprint_coverage(layer, _run_area())
+    assert count == 1
+    assert share == pytest.approx(0.25, abs=0.01)
+
+
+def test_a_block_layer_gets_a_warning(project):
+    from infrared_city_gis.services.building_layer_picker import describe_coverage
+
+    blocks = _layer("buildings_blocks", [_square(LON, LAT, LON + D, LAT + 0.9 * D)])
+    houses = _layer("buildings_site", [_square(LON, LAT, LON + D / 4, LAT + D / 4)])
+    project.addMapLayers([blocks, houses])
+
+    assert "blocks or parcels" in describe_coverage(blocks, _run_area())
+    assert "blocks or parcels" not in describe_coverage(houses, _run_area())
+
+
+def test_a_ground_layer_is_never_a_candidate(project):
+    """A ground-* layer is a surface: "ground-building" must not be extruded as buildings."""
+    from infrared_city_gis.services.building_layer_picker import building_candidates
+
+    project.addMapLayer(_layer("ground-building", [INSIDE, INSIDE, INSIDE]))
+    project.addMapLayer(_layer(" ground-building", [INSIDE, INSIDE, INSIDE]))
+    real = _layer("Infrared City Buildings", [INSIDE])
+    project.addMapLayer(real)
+
+    candidates, rejected = building_candidates(_run_area())
+    assert [layer.id() for layer, _ in candidates] == [real.id()]
+    assert not any("ground-building" in r for r in rejected)
+
+    # With no real buildings layer, the note must not tell the user to rename it.
+    project.removeMapLayer(real.id())
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == []
+    assert not any("ground-building" in r for r in rejected)

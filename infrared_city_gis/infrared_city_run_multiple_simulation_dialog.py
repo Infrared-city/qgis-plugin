@@ -43,6 +43,12 @@ from .models.timeframes_parser import (
     SeasonalTimeFrameConfig,
 )
 from .services import single_tile_selection
+from .services.building_layer_picker import (
+    describe_coverage,
+    no_candidate_note,
+    populate_building_layer_dropdown,
+    selected_building_layer,
+)
 from .services.fetch import fetch_weather_file_names
 from .services.geometry import (
     create_wgs84_geojson_polygon_from_selection,
@@ -74,24 +80,17 @@ FORM_CLASS, _ = uic.loadUiType(os.path.join(
     os.path.dirname(__file__), 'infrared_city_run_simulation_dialog.ui'))
 
 
-def _has_map_selection() -> bool:
-    """Is anything still selected on any vector layer?
+def opening_bbox():
+    """``(bbox, armed)``: what the dialog opens on, or ``(None, None)``.
 
-    A tile pick highlights the buildings inside its box, so the highlight is
-    what the user sees the armed mode AS. If they clear it by hand, the mode
-    would otherwise stay armed with nothing on the canvas showing it — the
-    invisible state this design exists to avoid. Never raises: failing to
-    answer must not stop a dialog opening.
+    An armed tile is its own selection. The pick draws a box and selects
+    nothing on the map, so reading the active layer's selection first refused
+    every tile run with "Nothing is selected" (INF-1323).
     """
-    try:
-        from qgis.core import QgsProject, QgsVectorLayer
-        return any(
-            isinstance(lyr, QgsVectorLayer) and lyr.selectedFeatureCount() > 0
-            for lyr in QgsProject.instance().mapLayers().values()
-        )
-    except Exception as e:  # noqa: BLE001
-        logger.debug("could not check the map selection: %s", e)
-        return True
+    armed = single_tile_selection.current()
+    if armed is not None:
+        return armed.bbox, armed
+    return get_selected_bbox(), None
 
 
 class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
@@ -117,22 +116,15 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
         self.max_legend_value = None
         self.api_key = None
         self.polygon = None
+        self._building_rejected = []
         self.tile_count = None
         self.weather_file_names = []
         # Per-analysis uploaded EPW paths ({AnalysisType: path}); set by the
         # "Upload EPW…" controls and read by build_sdk_payload.
         self._epw_paths = {}
 
-        # An armed "Select tile" box runs as ONE job. Reconcile first: if the
-        # user cleared the map selection by hand, the pick they made is gone
-        # from the canvas and keeping the mode armed would be the same
-        # invisible state this design exists to avoid.
-        if single_tile_selection.is_armed() and not _has_map_selection():
-            logger.info("Armed tile dropped — the map selection was cleared")
-            single_tile_selection.clear()
-
         self.is_single_tile = False
-        selected_bbox = get_selected_bbox()
+        selected_bbox, armed_at_open = opening_bbox()
         if selected_bbox is None:
             # The ordinary case of opening the dialog before selecting
             # anything — not an error. It used to unpack None and log a
@@ -150,14 +142,14 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
         try:
             w, s, e, n = selected_bbox
             self.bbox = [w, s, e, n]
-            self.crs = get_selected_crs()
-
-            iface.messageBar().pushMessage(
-                "InfraredCity",
-                f"Layer CRS is the following: {self.crs}",
-                level=Qgis.Info,
-                duration=7
-            )
+            self.crs = armed_at_open.crs if armed_at_open else get_selected_crs()
+            if not armed_at_open:
+                iface.messageBar().pushMessage(
+                    "InfraredCity",
+                    f"Layer CRS is the following: {self.crs}",
+                    level=Qgis.Info,
+                    duration=7
+                )
 
         except Exception as e:
             logger.error("Failed to get selected bbox: %s", e, exc_info=True)
@@ -235,7 +227,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.reject()
             return
 
-        _armed = single_tile_selection.peek()
+        _armed = single_tile_selection.current()
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             # The stored BOX, not the hull of the buildings it selected: whole
@@ -250,8 +242,8 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.tile_count = 1
             self.setWindowTitle("Run Simulation — single tile (512×512 m) · 1 tile · ~10 tokens")
             logger.info(
-                "Single tile armed: centre=(%.6f, %.6f), %d buildings at pick time",
-                _armed.center_lon, _armed.center_lat, _armed.building_count,
+                "Single tile armed: centre=(%.6f, %.6f)",
+                _armed.center_lon, _armed.center_lat,
             )
         else:
             try:
@@ -298,6 +290,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
 
         # The polygon is only known now — refresh the area-dependent status
         # labels that were initialised empty during widget setup.
+        self._setup_building_layer(_armed)
         self._revalidate_trees()
         try:
             self._revalidate_ground_materials()
@@ -305,6 +298,37 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             pass  # older .ui without the ground-material widgets
 
         self._init_ok = True
+
+    def _setup_building_layer(self, armed):
+        """Fill the buildings dropdown with the layers that can be this run's buildings.
+
+        Only polygon layers with "building" in the name and features in the run
+        area are offered; with none, Run is disabled and a red note says what
+        each layer lacks. The run used to pick its buildings layer by name,
+        unseen; see services/building_layer_picker for what that cost.
+        """
+        try:
+            combo = self.building_layer_dropdown
+        except AttributeError:
+            return  # older .ui without the widget: collect falls back by name
+        # An area selection lives on the active layer; a tile pick has none.
+        preferred = iface.activeLayer() if armed is None and iface is not None else None
+        _, self._building_rejected = populate_building_layer_dropdown(
+            combo, self.polygon, preferred)
+        combo.currentIndexChanged.connect(self._revalidate_building_layer)
+        self._revalidate_building_layer()
+
+    def _revalidate_building_layer(self, *args):
+        layer = selected_building_layer(self.building_layer_dropdown)
+        if layer is None:
+            self.building_layer_info.setText(no_candidate_note(self._building_rejected))
+            self.building_layer_info.setStyleSheet("color: #c0392b;")
+        else:
+            self.building_layer_info.setText(describe_coverage(layer, self.polygon))
+            self.building_layer_info.setStyleSheet("")
+        ok = self.button_box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        if ok is not None:
+            ok.setEnabled(layer is not None)
 
     def _on_use_catalog_toggled(self, checked):
         self.use_tree_catalog_type = bool(checked)
@@ -844,6 +868,17 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
                     "No API key found. Please save your API key first via the 'Save API Key' menu."
                 )
                 return
+            # The key is read when the dialog opens; a run bills the key in use
+            # NOW. If they differ (saved elsewhere meanwhile), the tile and the
+            # account no longer go together: reopening re-checks both.
+            if get_api_key() != self.api_key:
+                logger.warning("Run simulation refused: the API key changed since the dialog opened")
+                QMessageBox.warning(
+                    self, "API Key Changed",
+                    "The API key changed since this dialog was opened. "
+                    "Close it and open Run simulation again.",
+                )
+                return
 
             if self.polygon is None:
                 logger.warning("No valid selection — cannot fetch buildings")
@@ -860,11 +895,23 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             # backend (untagged → broadleaf), so nothing is ever un-typeable.
             self._revalidate_trees()
 
-            # Collect buildings from the active QGIS layer instead of the
-            # SDK's Mapbox fetch — same return type (AreaBuildings, in
+            # Collect buildings from the layer chosen in the dialog instead of
+            # the SDK's fetch — same return type (AreaBuildings, in
             # polygon-bbox-SW frame), so it plugs straight into
             # run_area_and_wait(buildings=area.buildings) below.
-            area = collect_qgis_area_buildings(self.polygon)
+            try:
+                building_layer = selected_building_layer(self.building_layer_dropdown)
+            except AttributeError:
+                building_layer = None  # older .ui: collect falls back by name
+            else:
+                if building_layer is None:
+                    logger.warning("Run simulation refused: no buildings layer chosen")
+                    QMessageBox.warning(
+                        self, "No Buildings Layer",
+                        no_candidate_note(self._building_rejected),
+                    )
+                    return
+            area = collect_qgis_area_buildings(self.polygon, layer=building_layer)
             logger.info("Total buildings (from QGIS): %s", area.total_buildings)
 
             # Async path: submit jobs, hand off to a QTimer-driven poller,
@@ -884,13 +931,10 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
                 # the input or retry — never close it as if a run started.
                 return
 
-            # Submitting ENDS single-tile mode: the armed box and the map
-            # highlight go together, and the toolbar toggle follows through
-            # subscribe(). Clearing one without the other is what left an armed
-            # tile invisible. A fetch does not end it — only a run does.
-            if self.is_single_tile:
-                single_tile_selection.clear()
-
+            # A run does NOT end single-tile mode: the yellow box on the map
+            # and the pressed toggle show it is still armed, so the next run
+            # (another analysis on the same tile) needs no re-pick. Only the
+            # user turns it off (INF-1323).
             super().accept()
 
         except InfraredAPIError as e:

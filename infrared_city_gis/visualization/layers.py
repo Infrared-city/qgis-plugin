@@ -135,15 +135,33 @@ def display_route_and_points(route, points):
     logger.info("✅ Polyline and points added to map.")
 
 
+BUILDINGS_LAYER_NAME = "Infrared City Buildings"
+
+
+def unique_layer_name(base):
+    """*base*, or "*base* 2", "*base* 3"… — the first name no layer has yet.
+
+    Two fetches used to give two layers called "Infrared City Buildings", and
+    nothing in the Layers panel or the Run dialog told them apart.
+    """
+    taken = {layer.name() for layer in QgsProject.instance().mapLayers().values()}
+    if base not in taken:
+        return base
+    n = 2
+    while f"{base} {n}" in taken:
+        n += 1
+    return f"{base} {n}"
+
+
 def display_geojson(geojson_path):
-    layer = QgsVectorLayer(geojson_path, "Infrared City Buildings", "ogr")
+    layer = QgsVectorLayer(geojson_path, unique_layer_name(BUILDINGS_LAYER_NAME), "ogr")
     if layer.isValid():
         symbol = layer.renderer().symbol()
         symbol.setColor(QColor("#555555"))
         symbol.symbolLayer(0).setStrokeColor(QColor("black"))
         symbol.symbolLayer(0).setStrokeWidth(0.5)
         QgsProject.instance().addMapLayer(layer)
-        logger.info("Layer loaded successfully")
+        logger.info("Layer loaded successfully: %r", layer.name())
     else:
         logger.error("Layer could not be loaded")
 

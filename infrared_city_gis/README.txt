@@ -42,9 +42,16 @@ selection with overlapping tiles (they step every 256 m, so even a 512 m
 selection needs four) and runs each as a separate job, up to 100 tiles.
 A SINGLE TILE run is one job (about 10 tokens): press Select tile, then
 "Select bbox by center", and click the map - the 512 x 512 m tile around the
-click is picked (the buildings layer must be active). The button stays pressed
-until you run a simulation, click it again, clear the selection, or save a
-different API key. Download ground materials uses the picked tile too.
+click is picked, whatever layer is active, and drawn on a "Selected tile
+(512 m)" layer. The button stays pressed, and every run uses that tile, until
+you click it again, delete or untick that layer, or use a different API key.
+Download ground materials uses the picked tile too.
+
+Either way, "Buildings layer" in Run simulation decides which polygon layer
+is extruded as buildings. It lists only polygon layers with "building" in the
+name and features in the area, each with its count. Cells under
+those footprints come back without a value, so a block or parcel layer there
+leaves results only on the streets.
 
 Contact
 -------

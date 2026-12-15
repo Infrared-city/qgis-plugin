@@ -452,6 +452,40 @@
     </widget>
    </item>
    <item>
+    <layout class="QHBoxLayout" name="building_layer_layout">
+     <item>
+      <widget class="QLabel" name="label_building_layer">
+       <property name="text">
+        <string>Buildings layer:</string>
+       </property>
+       <property name="minimumSize">
+        <size>
+         <width>120</width>
+         <height>0</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="building_layer_dropdown">
+       <property name="toolTip">
+        <string>The polygon layer extruded as buildings. Cells under these footprints come back without a value.</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="building_layer_info">
+     <property name="text">
+      <string/>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <layout class="QHBoxLayout" name="tree_layer_layout">
      <item>
       <widget class="QLabel" name="label_tree_layer">

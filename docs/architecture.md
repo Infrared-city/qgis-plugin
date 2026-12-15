@@ -27,6 +27,7 @@ infrared_city_gis/
 │   ├── sdk_payloads.py      # Builds the typed SDK payload from the dialog state
 │   ├── sdk_single_tile.py   # Single-tile simulation via SDK analyses.execute
 │   ├── single_tile_selection.py # The armed 512 m box; the toolbar toggle mirrors it
+│   ├── tile_box_layer.py        # Draws the armed box as the 'Selected tile (512 m)' layer
 │   ├── area_poller.py       # Long-poll job status
 │   ├── render_state.py      # Run label + render snapshot taken from the dialog (both pollers)
 │   ├── qgis_area_buildings.py   # Collect buildings from a QGIS layer selection
@@ -41,6 +42,7 @@ infrared_city_gis/
 │   ├── secret_manager.py    # API key storage (QSettings, env override)
 │   ├── converter.py         # Geometry conversion
 │   ├── feature_height.py    # Building height heuristics
+│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + footprint coverage note
 │   ├── epw_query.py         # Weather data via SDK weather client (+ epw_parser.py for local EPW upload)
 │   └── _geometry_io.py      # Geometry serialization helpers
 ├── models/                  # Domain models
@@ -49,6 +51,8 @@ infrared_city_gis/
 │   └── vegetation_types.py  # Tree catalog
 ├── visualization/           # Raster rendering / styles + ground-* layer display
 ├── utils/                   # Shared utilities
+│   ├── deps_bootstrap.py    # Installs requirements.txt into the profile's deps-<hash> folder at plugin load
+│   └── host_libs.py         # Prefers QGIS's own numpy/pyarrow/shapely over the deps copies
 └── i18n/                    # Translations (Qt .ts files)
 ```
 
@@ -61,12 +65,14 @@ infrared_city_gis/
 | `services/fetch.py` | Pulls building footprints from the Infrared City buildings API (`POST /v2/buildings`, GeoJson), single request with a 512 m-tile fallback |
 | `services/sdk_runner.py` | Submits area simulations through the SDK (`client.run_area`; `area_poller` then polls `check_area_state` and merges with `merge_area_jobs`), passing buildings + trees + ground materials |
 | `services/sdk_single_tile.py` | Single-tile simulation (`analyses.execute`) with the same inputs embedded in the payload |
+| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count, preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks. Also a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
 | `services/ground_materials.py` | Material catalog (registry-driven, hardcoded fallback), `ground-*` layer discovery, collect + validate for simulation |
 | `services/ground_extent.py` | The three margins that decide how far past the user's selection a ground download reaches — `ground_read_margin_m()` (how far a tile reads beyond its centre), `ground_grid_overhang_m()` (how far outside the selection a tile centre can sit) and their sum `ground_context_margin_m()` — plus `fetch_polygon_with_context()` (what we ask the SDK to download) and `ground_envelope()` (what the collector may keep). The two must agree or the context is clipped before the run. Belongs in the SDK: infrared-core#1652 |
 | `services/ground_zorder.py` | `MATERIAL_Z_ORDER` and the per-material Z offsets, mirroring the platform's canonical stacking — the UTCI model raycasts downward with `multiple_hits=False`, so the highest surface wins where layers overlap |
 | `services/area_poller.py` | Polls long-running simulation job status until done |
 | `services/ground_material_reader.py` | Runs the Overture ground-material read (`ground_materials.get_area`) on a worker thread, with an explicit time budget; refuses a second read while one still runs |
 | `services/user_errors.py` | Turns any failure into what the user sees: title, plain summary, advice, and whether tokens were charged |
+| `utils/deps_bootstrap.py` + `utils/host_libs.py` | At plugin load: `adopt_host_libs` imports QGIS's own numpy, pyarrow (with `dataset`) and shapely and keeps each that meets the SDK's minimums, **before** the `deps-<hash>` folder goes first on `sys.path`; then pip installs what is missing (every `==` pin included) and `release_rejected` drops any refused host copy the import check pulled in again. Windows QGIS's GDAL loads its own arrow.dll, so a deps pyarrow cannot load next to it (INF-1312) |
 | `models/analysis.py` | Request/response shapes for each simulation type |
 | `visualization/` | Converts raw simulation arrays → QGIS-styled raster layers; renders downloaded `ground-*` layers with registry colors |
 
@@ -98,7 +104,8 @@ User → Auth Dialog → key VERIFIED against the API before saving
                    → API key stored in QGIS settings
      → Select bbox / Select tile → Download buildings (POST /v2/buildings, GeoJson)
        (optional) Download ground materials → editable ground-* layers
-     → Configure simulation (analysis, time frame, EPW, tree-* layer,
+     → Configure simulation (analysis, time frame, EPW, Buildings layer —
+       chosen in the dialog, footprint coverage shown — tree-* layer,
        ticked ground-* layers)
      → SDK run_area + poll + merge_area_jobs (area) / analyses.execute (single tile)
        → poll job status → download result → render as raster layer
@@ -148,27 +155,36 @@ v1.1.4).
 `services/single_tile_selection.py`: pressed means a 512 × 512 m box is armed.
 
 - **Picking** (`infrared_city_select_bbox_dialog.py`): the click is transformed
-  to WGS84 and becomes the centre of a 512 × 512 m box. The buildings inside it
-  are selected on the active polygon layer (`selectByRect`); a box with no
-  buildings is refused and nothing is armed. The module stores the **box**, not
-  the selection, because the selection's hull reaches past it (617 × 586 m
-  measured), which the area tiler would charge nine jobs for (battle-scars
-  2026-09-29).
+  to WGS84 and becomes the centre of a 512 × 512 m box. The module stores the
+  **box** (a selection's hull reaches past it, 617 × 586 m measured, which the
+  area tiler would charge nine jobs for; battle-scars 2026-09-29), and
+  `services/tile_box_layer.py` draws it on a *Selected tile (512 m)* layer at
+  the top of the panel. The pick does not read the active layer; the buildings
+  are chosen in the Run dialog, which refuses a tile no buildings layer covers.
 - **Readers**: the run dialog submits an armed box through
   `services/sdk_single_tile.py` as ONE `analyses.execute` job, with buildings,
   trees and ground materials embedded in the payload, instead of the area tiler,
   which steps every 256 m and would make four jobs of it. The Download ground
   materials dialog downloads exactly the box.
-- **Lifecycle**: submitting a run ends the mode, clearing the box and the map
-  selection together; the toggle follows through `subscribe()`. A ground
-  download does not end it. It is also released by clicking the pressed button,
-  by saving an API key (a tile must not carry into another account), and on
-  plugin unload. If the user clears the map selection by hand, the run dialog
-  drops the armed box (`_has_map_selection`) instead of running an invisible
-  tile.
-- **Legend**: both paths legend a result the same way (backend range, then the
-  grid's own, with the manual min/max over both), so a tile and the same ground
-  run as an area are comparable (battle-scars 2026-09-29).
+- **Lifecycle**: only the user ends the mode, by clicking the pressed button,
+  deleting the box layer (`layersWillBeRemoved`) or unticking it
+  (`visibilityChanged`); plugin unload clears it too. One safety exception: a
+  saved API key that differs from the previous one releases it, so a tile
+  cannot carry into runs billed to another account. The tile also keeps the
+  key it was picked under (in memory, `repr=False`; not hashed — CodeQL flags a
+  fast hash of a credential), and the Run and Download dialogs read it through
+  `current()`, which releases it when the key in use differs — a key can change
+  outside the plugin (env var, profile settings) too. Run re-checks the key
+  before it submits.
+  A run or a ground download does not, so several analyses run on one tile
+  without re-picking. The toggle and the box layer follow through `subscribe()`,
+  so an armed tile is never invisible (that is why it used to end at every run).
+- **Legend**: both paths legend a result over its own grid (an area run's
+  `min_legend`/`max_legend` is measured over the merged grid since SDK 1.0; a
+  single tile uses its grid's min/max, never the backend's per-job
+  recommendation), with the manual min/max over both and wind speed on its
+  fixed 0-20 m/s, so a tile and the same ground run as an area are comparable
+  (battle-scars 2026-12-15, INF-1328).
 
 Trees and ground materials are documented in
 [`vegetation-input.md`](vegetation-input.md) and
@@ -207,7 +223,7 @@ If your attribute has a non-standard name, the code supports an `override_field`
 
 ### Download building geometry dialog path
 
-The **Download building geometry** dialog (`services/fetch.py:fetch_geometry_from_infrared`) pulls footprints from the Infrared City buildings API (`POST /v2/buildings`, `outputFormat=GeoJson`) over a fixed **1 km × 1 km** area (1024 m) centred on the entered coordinates, writes a `FeatureCollection`, and loads it as a layer. Heights come from the API response, not from local tag parsing. It tries one request for the whole area first; if that returns nothing it falls back to fetching 512 m tiles (a 2×2 grid for 1024 m) and merging + de-duplicating them, and surfaces a clear error if both paths fail. The tier table above applies to the **separate** path where you run a simulation from your own QGIS buildings layer (`collect_qgis_area_buildings` + `feature_height.py`).
+The **Download building geometry** dialog (`services/fetch.py:fetch_geometry_from_infrared`) pulls footprints from the Infrared City buildings API (`POST /v2/buildings`, `outputFormat=GeoJson`) over a fixed **1 km × 1 km** area (1024 m) centred on the entered coordinates, writes a `FeatureCollection`, and loads it as a layer. Heights come from the API response, not from local tag parsing. It tries one request for the whole area first; if that returns nothing it falls back to fetching 512 m tiles (a 2×2 grid for 1024 m) and merging + de-duplicating them, and surfaces a clear error if both paths fail. The tier table above applies to the **separate** path where you run a simulation from your own QGIS buildings layer (`collect_qgis_area_buildings` + `feature_height.py`). Which layer that is, the user chooses in the Run dialog's **Buildings layer** dropdown (`services/building_layer_picker.py`): only polygon layers with "building" in the name (never a `ground-*` layer) and features in the run area, each with its count; preselected with the active layer of an area selection if it qualifies, else the one with the most features; with a note on how much of the run area its footprints cover (INF-1323). The run no longer picks a layer by name on its own.
 
 ## Why This Shape
 
