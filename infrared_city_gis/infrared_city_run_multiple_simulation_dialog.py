@@ -868,6 +868,17 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
                     "No API key found. Please save your API key first via the 'Save API Key' menu."
                 )
                 return
+            # The key is read when the dialog opens; a run bills the key in use
+            # NOW. If they differ (saved elsewhere meanwhile), the tile and the
+            # account no longer go together: reopening re-checks both.
+            if get_api_key() != self.api_key:
+                logger.warning("Run simulation refused: the API key changed since the dialog opened")
+                QMessageBox.warning(
+                    self, "API Key Changed",
+                    "The API key changed since this dialog was opened. "
+                    "Close it and open Run simulation again.",
+                )
+                return
 
             if self.polygon is None:
                 logger.warning("No valid selection — cannot fetch buildings")

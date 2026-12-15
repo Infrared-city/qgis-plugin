@@ -34,6 +34,7 @@ from qgis.core import (
 
 from ..infrared_logger import logger
 from . import tile_box_layer
+from .ground_materials import GROUND_LAYER_PREFIX
 
 #: Above this share of the run area under footprints, the dialog warns. Dense
 #: city centres reach about half; a footprint layer above 60% is far more
@@ -100,7 +101,15 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
         return candidates, rejected
     unnamed: List[str] = []
     for layer in polygon_layers():
-        named = _NAME_HINT in layer.name().lower()
+        name = layer.name().strip().lower()
+        # A ground-* layer is a surface, never a building, whatever follows
+        # the prefix (an old fetch made "ground-building"): extruded, it would
+        # turn flat ground polygons into blocks. Skipped outright, so the
+        # "no buildings layer" note does not suggest renaming it either.
+        # strip() as the ground-layer reader does, so " ground-x" counts too.
+        if name.startswith(GROUND_LAYER_PREFIX):
+            continue
+        named = _NAME_HINT in name
         count = features_in_area(layer, polygon)
         if named and count:
             candidates.append((layer, count))
@@ -111,6 +120,8 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
                            f'"{_NAME_HINT}" in its name')
     for layer in QgsProject.instance().mapLayers().values():
         if not isinstance(layer, QgsVectorLayer) or _NAME_HINT not in layer.name().lower():
+            continue
+        if layer.name().strip().lower().startswith(GROUND_LAYER_PREFIX):
             continue
         if layer.geometryType() != QgsWkbTypes.PolygonGeometry:
             rejected.append(f"'{layer.name()}': not a polygon layer")
