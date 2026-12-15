@@ -43,10 +43,9 @@ from .infrared_city_save_auth import InfraredCitySaveAuthDialog
 from .infrared_city_select_bbox_dialog import InfraredCitySelectBBoxDialog
 from .infrared_city_tree_catalog_dialog import InfraredCityTreeCatalogDialog
 from .infrared_logger import logger
-from .services import single_tile_selection
+from .services import single_tile_selection, tile_box_layer
 from .services.fetch_from_registry import fetch_from_registry
 from .services.key_check import saved_key_rejected
-from .services.sdk_runner import clear_layer_selections
 from .services.secret_manager import get_api_key
 from .utils.helper import cleanup_old_logs
 
@@ -279,6 +278,7 @@ class InfraredCityGIS:
             checkable=True,
         )
         single_tile_selection.subscribe(self._sync_single_tile_action)
+        single_tile_selection.subscribe(tile_box_layer.sync)
         self._sync_single_tile_action()
 
         # See _finalize_arrow_s3: pyarrow's own atexit hook never runs under
@@ -411,6 +411,7 @@ class InfraredCityGIS:
 
         # Module-level state outlives the plugin object on a reload.
         single_tile_selection.clear()
+        tile_box_layer.unwatch()
 
         # The Arrow S3 hook is deliberately LEFT CONNECTED. It used to be
         # disconnected here so that a plugin reload could not connect twice —
@@ -473,7 +474,6 @@ class InfraredCityGIS:
         """
         if single_tile_selection.is_armed():
             single_tile_selection.clear()
-            clear_layer_selections()
             logger.info("Single-tile mode released")
             self.iface.messageBar().pushMessage(
                 "InfraredCity",

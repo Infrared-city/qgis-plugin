@@ -3,9 +3,14 @@
 A run used to find its buildings layer by name, unseen: the active layer if it
 held "building", otherwise the first layer in the project that did. With a block
 layer among several "building" layers, every cell inside the blocks came back
-without a value and the UTCI map showed only the streets. These tests pin the
-replacement: which layer is preselected, and the coverage note that flags a
-layer covering far more ground than buildings do.
+without a value and the UTCI map showed only the streets. Then the dropdown that
+replaced it offered every polygon layer, and a tile pick could fail on the wrong
+active layer although the right one was in the project.
+
+These tests pin the rules: only polygon layers with "building" in the name AND
+features in the run area are offered, each with its count; with none, the note
+says what every layer lacks; and a layer covering far more ground than
+buildings do gets a warning.
 """
 
 import pytest
@@ -48,47 +53,112 @@ def _run_area():
             "coordinates": [_square(LON, LAT, LON + D, LAT + D)]}
 
 
-def test_preferred_layer_wins_over_the_name(project):
+INSIDE = _square(LON + D / 4, LAT + D / 4, LON + D / 2, LAT + D / 2)
+FAR = _square(LON + 20 * D, LAT, LON + 21 * D, LAT + D)  # ~1.5 km east
+
+
+def test_a_candidate_needs_the_name_the_polygons_and_features_in_the_area(project):
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsVectorLayer
+
+    from infrared_city_gis.services.building_layer_picker import building_candidates
+
+    here = _layer("Infrared City Buildings", [INSIDE, INSIDE])
+    elsewhere = _layer("Infrared City Buildings 2", [FAR])
+    unnamed = _layer("footprints", [INSIDE])
+    points = QgsVectorLayer("Point?crs=EPSG:4326", "building_entrances", "memory")
+    f = QgsFeature()
+    f.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(LON + D / 3, LAT + D / 3)))
+    points.dataProvider().addFeatures([f])
+    project.addMapLayers([elsewhere, unnamed, points, here])
+
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == [(here, 2)]
+    assert "'Infrared City Buildings 2': no features in this area" in rejected
+    assert "'building_entrances': not a polygon layer" in rejected
+    # A layer without the name is only pointed at when nothing qualifies.
+    assert not any("footprints" in r for r in rejected)
+
+
+def test_with_no_candidate_the_note_says_what_each_layer_lacks(project):
     from infrared_city_gis.services.building_layer_picker import (
-        default_building_layer,
-        polygon_layers,
+        building_candidates,
+        no_candidate_note,
     )
 
-    blocks = _layer("buildings_blocks", [])
-    site = _layer("site_footprints", [])
-    project.addMapLayers([blocks, site])
+    project.addMapLayers([_layer("Infrared City Buildings", [FAR]),
+                          _layer("footprints", [INSIDE])])
 
-    layers = polygon_layers()
-    assert default_building_layer(layers, site) is site
-    # Without a preference the name hint still applies, as before.
-    assert default_building_layer(layers, None) is blocks
-
-
-def test_only_polygon_layers_are_offered(project):
-    from qgis.core import QgsVectorLayer
-
-    from infrared_city_gis.services.building_layer_picker import polygon_layers
-
-    trees = QgsVectorLayer("Point?crs=EPSG:4326", "buildings_trees", "memory")
-    site = _layer("buildings_site", [])
-    project.addMapLayers([trees, site])
-
-    assert polygon_layers() == [site]
+    candidates, rejected = building_candidates(_run_area())
+    note = no_candidate_note(rejected)
+    assert candidates == []
+    assert note.startswith("No buildings layer for this area.")
+    assert "'Infrared City Buildings': no features in this area" in note
+    assert "'footprints': 1 feature here, but no \"building\" in its name" in note
 
 
-def test_a_preferred_non_polygon_layer_is_ignored(project):
-    from qgis.core import QgsVectorLayer
-
+def test_an_empty_project_gets_the_note_too(project):
     from infrared_city_gis.services.building_layer_picker import (
-        default_building_layer,
-        polygon_layers,
+        building_candidates,
+        no_candidate_note,
     )
 
-    trees = QgsVectorLayer("Point?crs=EPSG:4326", "tree_tops", "memory")
-    site = _layer("buildings_site", [])
-    project.addMapLayers([trees, site])
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == []
+    assert "no polygon layer" in no_candidate_note(rejected)
 
-    assert default_building_layer(polygon_layers(), trees) is site
+
+def test_the_default_is_the_preferred_candidate_else_the_fullest(project):
+    from infrared_city_gis.services.building_layer_picker import (
+        building_candidates,
+        default_building_layer,
+    )
+
+    few = _layer("buildings_lidar_2m", [INSIDE])
+    many = _layer("buildings_osm", [INSIDE, INSIDE, INSIDE])
+    elsewhere = _layer("buildings_far", [FAR])
+    project.addMapLayers([few, many, elsewhere])
+
+    candidates, _ = building_candidates(_run_area())
+    assert default_building_layer(candidates, few) is few
+    assert default_building_layer(candidates, None) is many
+    # A preferred layer that is not a candidate (no features here) is passed over.
+    assert default_building_layer(candidates, elsewhere) is many
+
+
+def test_the_dropdown_shows_each_count_so_same_names_differ(project):
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+        selected_building_layer,
+    )
+
+    one = _layer("Infrared City Buildings", [INSIDE])
+    three = _layer("Infrared City Buildings", [INSIDE, INSIDE, INSIDE])
+    project.addMapLayers([one, three])
+
+    combo = QComboBox()
+    chosen, _ = populate_building_layer_dropdown(combo, _run_area())
+    labels = sorted(combo.itemText(i) for i in range(combo.count()))
+    assert labels == ["Infrared City Buildings — 1 in area",
+                      "Infrared City Buildings — 3 in area"]
+    assert chosen is three and selected_building_layer(combo) is three
+
+
+def test_with_no_candidate_the_dropdown_is_empty(project):
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+        selected_building_layer,
+    )
+
+    project.addMapLayer(_layer("Infrared City Buildings", [FAR]))
+    combo = QComboBox()
+    chosen, rejected = populate_building_layer_dropdown(combo, _run_area())
+    assert chosen is None and combo.count() == 0
+    assert selected_building_layer(combo) is None
+    assert rejected
 
 
 def test_coverage_of_footprints(project):
@@ -114,16 +184,3 @@ def test_a_block_layer_gets_a_warning(project):
 
     assert "blocks or parcels" in describe_coverage(blocks, _run_area())
     assert "blocks or parcels" not in describe_coverage(houses, _run_area())
-    assert "No polygon layer" in describe_coverage(None, _run_area())
-
-
-def test_the_pick_remembers_its_layer():
-    from infrared_city_gis.services import single_tile_selection as sts
-
-    sts.clear()
-    try:
-        sts.set_selection(polygon=_run_area(), center_lon=LON, center_lat=LAT,
-                          bbox=(LON, LAT, LON + D, LAT + D), layer_id="abc")
-        assert sts.peek().layer_id == "abc"
-    finally:
-        sts.clear()

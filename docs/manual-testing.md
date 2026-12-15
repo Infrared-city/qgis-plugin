@@ -59,15 +59,15 @@ The toolbar button is a **toggle**. Pressed means a 512×512 m box is armed and
 the next run is ONE job (~10 tokens) instead of the four the area tiler would
 charge. Submitting a simulation ends the mode; a ground-material download does not.
 
-- ☐ **Pick a tile** — Select tile → click on the map. Expect the buildings in the box highlighted **and the toolbar button pressed**.
-- ☐ **Empty tile is refused** — pick a tile with no buildings. Expect a warning, nothing armed, and the button **not** pressed.
+- ☐ **Pick a tile** — Select tile → click on the map, with any layer active (a ground-material layer, a raster). Expect a dashed red box on a **Selected tile (512 m)** layer at the top of the panel **and the toolbar button pressed**.
+- ☐ **A second pick replaces the box** — pick again elsewhere. Expect one box layer, at the new place.
 - ☐ **Cancelling leaves it off** — press Select tile, close the dialog without picking. Expect the button released.
 - ☐ **Run Simulation reads 1 tile** — with the button pressed, expect the title **1 tile · ~10 tokens**. This is the regression to watch: it must not say 4 or 9. The run is the picked BOX, not the hull of the highlighted buildings, which extends past it.
 - ☐ **Download ground materials keeps the mode** — download with the button pressed, then reopen Run Simulation. Expect it **still** armed, so you can run on the materials you just downloaded without re-picking.
-- ☐ **A run ends the mode** — submit a simulation. Expect the highlight gone **and** the button released, together. Reopening Run Simulation is back to area mode.
-- ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the highlight cleared, and the button released.
+- ☐ **A run ends the mode** — submit a simulation. Expect the box layer gone **and** the button released, together. Reopening Run Simulation is back to area mode.
+- ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the box layer removed, and the button released.
 - ☐ **Release does not re-open the pick dialog** — clicking a pressed button only releases.
-- ☐ **A hand-cleared selection is reconciled** — with the button pressed, clear the QGIS selection yourself, then open Run Simulation. Expect it to have dropped back to area mode rather than running an invisible tile.
+- ☐ **Deleting the box disarms** — with the button pressed, remove the *Selected tile (512 m)* layer from the panel. Expect the button released, and Run Simulation back in area mode.
 - ☐ **Saving an API key releases it** — a tile picked under one account must not carry into another.
 
 ## 4. Download ground materials
@@ -115,9 +115,11 @@ charge. Submitting a simulation ends the mode; a ground-material download does n
 
 ### 5c2. Buildings layer
 
-- ☐ With two polygon layers (your buildings and, say, a parcel or block layer), make the **parcel** layer active, pick a tile on the **buildings** layer, open Run Simulation. Expect **Buildings layer** preselected on the buildings layer, and a note like *"N features cover 25% of the run area."*
-- ☐ Switch the dropdown to the parcel layer. Expect the note to warn that the coverage is more than buildings usually cover (above 60%). Switch back and run: the log line `collect_qgis_area_buildings: layer='…'` names the chosen layer, and the result has values on open ground between buildings, not only on the streets.
-- ☐ Area mode: select buildings on a layer, open Run Simulation. Expect that layer preselected.
+- ☐ **Only buildings layers with features here** — download buildings twice, the second time ~2 km away. Expect the layers named *Infrared City Buildings* and *Infrared City Buildings 2*. Pick a tile on the first; the dropdown lists only *Infrared City Buildings — N in area*, not the far one. A `ground-*` layer is never listed.
+- ☐ **Same name, told apart** — rename both layers to the same name and download over the same area. Expect two entries with different counts.
+- ☐ **None qualifies** — pick a tile where no layer named like buildings has features (or rename your buildings layer to `footprints`). Expect an empty dropdown, **Run disabled**, and a red note listing the three conditions and what each layer lacks (e.g. *'footprints': 663 features here, but no "building" in its name*).
+- ☐ **Block layer warning** — with a parcel or block layer named like buildings (`buildings_blocks`), choose it. Expect the note to warn that the coverage is more than buildings usually cover (above 60%). Switch back and run: the log line `collect_qgis_area_buildings: layer='…'` names the chosen layer, and the result has values on open ground between buildings, not only on the streets.
+- ☐ Area mode: select buildings on a buildings layer, open Run Simulation. Expect that layer preselected.
 
 ### 5d. Analysis-type option visibility (important)
 
