@@ -59,7 +59,7 @@ The toolbar button is a **toggle**. Pressed means a 512×512 m box is armed and
 the next run is ONE job (~10 tokens) instead of the four the area tiler would
 charge. Submitting a simulation ends the mode; a ground-material download does not.
 
-- ☐ **Pick a tile** — Select tile → click on the map, with any layer active (a ground-material layer, a raster). Expect a dashed red box on a **Selected tile (512 m)** layer at the top of the panel **and the toolbar button pressed**.
+- ☐ **Pick a tile** — Select tile → click on the map, with any layer active (a ground-material layer, a raster). Expect a dashed lemon-yellow box on a **Selected tile (512 m)** layer at the top of the panel **and the toolbar button pressed**.
 - ☐ **A second pick replaces the box** — pick again elsewhere. Expect one box layer, at the new place.
 - ☐ **Cancelling leaves it off** — press Select tile, close the dialog without picking. Expect the button released.
 - ☐ **Run Simulation reads 1 tile** — with the button pressed, expect the title **1 tile · ~10 tokens**. This is the regression to watch: it must not say 4 or 9. The run is the picked BOX, not the hull of the highlighted buildings, which extends past it.

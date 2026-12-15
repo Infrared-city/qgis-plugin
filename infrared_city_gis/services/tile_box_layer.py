@@ -67,8 +67,8 @@ def _show(polygon: dict) -> None:
         [[QgsPointXY(lon, lat) for lon, lat in polygon["coordinates"][0]]]))
     layer.dataProvider().addFeatures([feature])
     layer.renderer().setSymbol(QgsFillSymbol.createSimple({
-        "color": "0,0,0,0", "outline_color": "#e74c3c",
-        "outline_width": "0.8", "outline_style": "dash",
+        "color": "0,0,0,0", "outline_color": "#fff44f",  # lemon yellow
+        "outline_width": "1.2", "outline_style": "dash",
     }))
     project = QgsProject.instance()
     project.addMapLayer(layer, False)
