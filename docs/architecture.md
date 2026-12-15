@@ -170,10 +170,12 @@ v1.1.4).
   deleting the box layer (`layersWillBeRemoved`) or unticking it
   (`visibilityChanged`); plugin unload clears it too. One safety exception: a
   saved API key that differs from the previous one releases it, so a tile
-  cannot carry into runs billed to another account. The tile also records a
-  hash of the key it was picked under, and the Run and Download dialogs read it
-  through `current()`, which releases it when the key in use differs — a key
-  can change outside the plugin (env var, profile settings) too.
+  cannot carry into runs billed to another account. The tile also keeps the
+  key it was picked under (in memory, `repr=False`; not hashed — CodeQL flags a
+  fast hash of a credential), and the Run and Download dialogs read it through
+  `current()`, which releases it when the key in use differs — a key can change
+  outside the plugin (env var, profile settings) too. Run re-checks the key
+  before it submits.
   A run or a ground download does not, so several analyses run on one tile
   without re-picking. The toggle and the box layer follow through `subscribe()`,
   so an armed tile is never invisible (that is why it used to end at every run).
@@ -221,7 +223,7 @@ If your attribute has a non-standard name, the code supports an `override_field`
 
 ### Download building geometry dialog path
 
-The **Download building geometry** dialog (`services/fetch.py:fetch_geometry_from_infrared`) pulls footprints from the Infrared City buildings API (`POST /v2/buildings`, `outputFormat=GeoJson`) over a fixed **1 km × 1 km** area (1024 m) centred on the entered coordinates, writes a `FeatureCollection`, and loads it as a layer. Heights come from the API response, not from local tag parsing. It tries one request for the whole area first; if that returns nothing it falls back to fetching 512 m tiles (a 2×2 grid for 1024 m) and merging + de-duplicating them, and surfaces a clear error if both paths fail. The tier table above applies to the **separate** path where you run a simulation from your own QGIS buildings layer (`collect_qgis_area_buildings` + `feature_height.py`). Which layer that is, the user chooses in the Run dialog's **Buildings layer** dropdown (`services/building_layer_picker.py`): polygon layers in panel order, preselected with the tile pick's reference layer (`SingleTileSelection.layer_id`) or the active layer of an area selection, with a note on how much of the run area its footprints cover. The run no longer picks a layer by name on its own.
+The **Download building geometry** dialog (`services/fetch.py:fetch_geometry_from_infrared`) pulls footprints from the Infrared City buildings API (`POST /v2/buildings`, `outputFormat=GeoJson`) over a fixed **1 km × 1 km** area (1024 m) centred on the entered coordinates, writes a `FeatureCollection`, and loads it as a layer. Heights come from the API response, not from local tag parsing. It tries one request for the whole area first; if that returns nothing it falls back to fetching 512 m tiles (a 2×2 grid for 1024 m) and merging + de-duplicating them, and surfaces a clear error if both paths fail. The tier table above applies to the **separate** path where you run a simulation from your own QGIS buildings layer (`collect_qgis_area_buildings` + `feature_height.py`). Which layer that is, the user chooses in the Run dialog's **Buildings layer** dropdown (`services/building_layer_picker.py`): only polygon layers with "building" in the name (never a `ground-*` layer) and features in the run area, each with its count; preselected with the active layer of an area selection if it qualifies, else the one with the most features; with a note on how much of the run area its footprints cover (INF-1323). The run no longer picks a layer by name on its own.
 
 ## Why This Shape
 

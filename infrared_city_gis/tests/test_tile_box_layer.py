@@ -220,3 +220,33 @@ def test_a_tile_picked_under_another_key_is_released(box, monkeypatch):
     monkeypatch.setattr(secret_manager, "get_api_key", lambda: "key-B")
     assert sts.current() is None
     assert not sts.is_armed()
+
+
+def test_the_key_never_shows_in_the_selection_repr(box, monkeypatch):
+    """The tile keeps the key it was picked under; a log line must never print it."""
+    from infrared_city_gis.services import secret_manager
+
+    sts, _ = box
+    monkeypatch.setattr(secret_manager, "get_api_key", lambda: "secret-key-A")
+    _arm(sts)
+    assert "secret-key-A" not in repr(sts.peek())
+
+
+def test_run_refuses_when_the_key_changed_while_the_dialog_was_open(monkeypatch):
+    """The dialog reads the key when it opens; a run must not bill a different one."""
+    from unittest.mock import MagicMock
+
+    from infrared_city_gis import (
+        infrared_city_run_multiple_simulation_dialog as run_dialog,
+    )
+
+    warned, reached = [], []
+    monkeypatch.setattr(run_dialog, "get_api_key", lambda: "key-B")
+    monkeypatch.setattr(run_dialog.QMessageBox, "warning", lambda *a: warned.append(a[1]))
+    monkeypatch.setattr(run_dialog, "selected_building_layer", lambda *a: reached.append(a))
+    dialog = MagicMock(api_key="key-A")
+
+    run_dialog.InfraredCityRunMultipleSimulationDialog._accept(dialog)
+
+    assert warned == ["API Key Changed"]
+    assert reached == []   # refused before collecting any input

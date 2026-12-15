@@ -70,8 +70,10 @@ numbers the layers: *Infrared City Buildings*, *Infrared City Buildings 2*, …
 While a tile is picked, the **Select tile** button stays pressed, the yellow
 box stays on the map, and every simulation and **Download ground materials**
 uses exactly that tile — run several analyses on it without picking again. It
-stays picked until you click the pressed button again or delete the
-*Selected tile (512 m)* layer; then the plugin is back in area mode.
+stays picked until you click the pressed button again, or delete or untick the
+*Selected tile (512 m)* layer; then the plugin is back in area mode. A different
+API key also releases it, so a tile never carries into runs billed to another
+account.
 
 ## Contact
 

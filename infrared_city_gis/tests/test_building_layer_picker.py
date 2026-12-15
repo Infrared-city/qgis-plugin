@@ -184,3 +184,16 @@ def test_a_block_layer_gets_a_warning(project):
 
     assert "blocks or parcels" in describe_coverage(blocks, _run_area())
     assert "blocks or parcels" not in describe_coverage(houses, _run_area())
+
+
+def test_a_ground_layer_is_never_a_candidate(project):
+    """A ground-* layer is a surface: "ground-building" must not be extruded as buildings."""
+    from infrared_city_gis.services.building_layer_picker import building_candidates
+
+    project.addMapLayer(_layer("ground-building", [INSIDE, INSIDE, INSIDE]))
+    real = _layer("Infrared City Buildings", [INSIDE])
+    project.addMapLayer(real)
+
+    candidates, rejected = building_candidates(_run_area())
+    assert [layer.id() for layer, _ in candidates] == [real.id()]
+    assert not any("ground-building" in r for r in rejected)
