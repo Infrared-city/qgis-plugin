@@ -103,3 +103,21 @@ def test_repeated_fetches_get_numbered_names(qgis_app):
                          "Infrared City Buildings 3"]
     finally:
         project.clear()
+
+
+def test_the_run_dialog_opens_on_an_armed_tile_with_nothing_selected(box):
+    """The pick selects nothing now; the dialog must not ask for a selection.
+
+    The first rc3 refused every tile run with "Nothing is selected": the
+    dialog read the active layer's selection before looking at the armed box.
+    """
+    from infrared_city_gis.infrared_city_run_multiple_simulation_dialog import (
+        opening_bbox,
+    )
+
+    sts, _ = box
+    assert opening_bbox() == (None, None)  # nothing armed, nothing selected
+    _arm(sts)
+    bbox, armed = opening_bbox()
+    assert armed is sts.peek()
+    assert bbox == pytest.approx((LON, LAT, LON + D, LAT + D))

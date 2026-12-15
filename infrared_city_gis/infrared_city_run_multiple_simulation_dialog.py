@@ -80,6 +80,19 @@ FORM_CLASS, _ = uic.loadUiType(os.path.join(
     os.path.dirname(__file__), 'infrared_city_run_simulation_dialog.ui'))
 
 
+def opening_bbox():
+    """``(bbox, armed)``: what the dialog opens on, or ``(None, None)``.
+
+    An armed tile is its own selection. The pick draws a box and selects
+    nothing on the map, so reading the active layer's selection first refused
+    every tile run with "Nothing is selected" (INF-1323).
+    """
+    armed = single_tile_selection.peek()
+    if armed is not None:
+        return armed.bbox, armed
+    return get_selected_bbox(), None
+
+
 class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -111,7 +124,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
         self._epw_paths = {}
 
         self.is_single_tile = False
-        selected_bbox = get_selected_bbox()
+        selected_bbox, armed_at_open = opening_bbox()
         if selected_bbox is None:
             # The ordinary case of opening the dialog before selecting
             # anything — not an error. It used to unpack None and log a
@@ -129,14 +142,14 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
         try:
             w, s, e, n = selected_bbox
             self.bbox = [w, s, e, n]
-            self.crs = get_selected_crs()
-
-            iface.messageBar().pushMessage(
-                "InfraredCity",
-                f"Layer CRS is the following: {self.crs}",
-                level=Qgis.Info,
-                duration=7
-            )
+            self.crs = armed_at_open.crs if armed_at_open else get_selected_crs()
+            if not armed_at_open:
+                iface.messageBar().pushMessage(
+                    "InfraredCity",
+                    f"Layer CRS is the following: {self.crs}",
+                    level=Qgis.Info,
+                    duration=7
+                )
 
         except Exception as e:
             logger.error("Failed to get selected bbox: %s", e, exc_info=True)
