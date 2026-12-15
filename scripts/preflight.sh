@@ -117,7 +117,10 @@ fi
 bold "Tests (real QGIS runtime)"
 
 if [[ -x scripts/run_qgis_tests.sh ]]; then
-    gate "qgis suite" ./scripts/run_qgis_tests.sh -q
+    # The free round must stay free even with a key exported in the shell:
+    # without the two variables every paid test skips.
+    gate "qgis suite" env -u INFRARED_API_KEY -u INFRARED_RUN_SIMULATIONS \
+        ./scripts/run_qgis_tests.sh -q
 else
     skip "qgis suite" "scripts/run_qgis_tests.sh missing or not executable"
 fi

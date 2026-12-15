@@ -164,17 +164,34 @@ folder it finds, which is why the loop above seeds both.
 
 ### The two cost gates
 
-12 tests are skipped by default, deliberately — all of them in
-`tests/test_e2e_workflow.py`:
+20 tests are skipped by default, deliberately — all of them in
+`tests/test_e2e_workflow.py` and `tests/test_e2e_utci_inputs.py`:
 
 | gate | tests | what they would do |
 |---|---|---|
 | `INFRARED_API_KEY` | 3 | real prod reads: buildings, ground materials, weather stations |
 | `INFRARED_RUN_SIMULATIONS=1` | 9 | **submit paid runs** — one single tile per analysis (8), plus a UTCI check that ground materials change the result |
+| `INFRARED_RUN_SIMULATIONS=1` | 8 | `test_e2e_utci_inputs.py`: **7 paid UTCI single-tile runs** (about 70 tokens) — bare, each ground material on its own, and synthetic trees — compared **cell by cell** with the bare run (see below) |
 
 ```bash
 INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh -m e2e -s
+# only the input A/B (a test path replaces the default suite):
+INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh \
+    -m e2e -s infrared_city_gis/tests/test_e2e_utci_inputs.py
 ```
+
+**What the input A/B asserts.** Each input must move UTCI on the cells it
+covers by at least 0.1 °C, and at least twice as much there as more than 30 m
+away. Asphalt is the exception: the server composes asphalt wherever a run has
+no ground material, so asphalt alone must change nothing, and the
+asphalt-vs-vegetation contrast is checked on identical cells instead (#57).
+The recorded tile has no soil, so soil goes on the vegetation polygons; the
+trees are a fixed grid of 12 m trees on open ground in the tile's west half.
+Every grid and difference map lands in `tests/results/utci_inputs/<timestamp>/`
+as a GeoTIFF, with `summary.json`. Measured 2026-12-14 (Vienna, July
+afternoon), on each input's own cells: water −2.00 °C, trees −1.94 °C under
+the crowns, vegetation −0.51 °C (−0.52 °C against asphalt), soil −0.17 °C,
+concrete +0.10 °C, asphalt +0.01 °C; far away every one stays under 0.03 °C.
 
 ## 4. Before a PR
 
@@ -182,7 +199,12 @@ INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh -m e
 2. `/ir-dev:audit-branch` — conventions, reinvention, doc sync on the diff.
 3. The manual round in [`manual-testing.md`](manual-testing.md). The suite
    covers logic, not what a dialog looks like.
-4. Check the merge gate the script reports: `infrared-sdk` must be pinned
+4. **The UTCI input e2e on the PR's head commit**, when the PR changes plugin
+   code (`test_e2e_utci_inputs.py`, about 70 tokens; steps in
+   [`CONTRIBUTING.md`](../CONTRIBUTING.md#utci-input-e2e-before-a-pr)), and
+   say so in the PR description. A reminder in the PR template, not a gate:
+   the key stays on your machine, so the test never runs in CI.
+5. Check the merge gate the script reports: `infrared-sdk` must be pinned
    **exactly** (`==X.Y.Z`), and that version must be installable **from PyPI**
    and not yanked. TestPyPI does not count — `deps_bootstrap` has no index-URL
    support, so a fresh install cannot bootstrap without it.

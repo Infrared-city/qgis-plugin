@@ -76,6 +76,9 @@ pip install -r infrared_city_gis/requirements.txt
 
 Plugin packaging is configured in `infrared_city_gis/pb_tool.cfg`.
 
+Tests, and the paid UTCI input check to run before a PR that changes plugin
+code: [`CONTRIBUTING.md`](CONTRIBUTING.md#utci-input-e2e-before-a-pr).
+
 ## License
 
 GPL-2.0-or-later — see [LICENSE](LICENSE).

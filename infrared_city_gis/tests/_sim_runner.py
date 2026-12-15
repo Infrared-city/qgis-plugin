@@ -58,7 +58,7 @@ def _await_result(client, job) -> dict:
     return JobsServiceClient.decompress(download.content)
 
 
-def run_single_tile(api_key, analysis_type, *, weather_file, ground):
+def run_single_tile(api_key, analysis_type, *, weather_file, ground, trees=None):
     """Submit one single-tile run of ``analysis_type`` and return its grid stats.
 
     ``ground`` selects how surfaces are supplied, and is part of the run's
@@ -66,6 +66,11 @@ def run_single_tile(api_key, analysis_type, *, weather_file, ground):
 
     * ``None``   — none at all
     * a ``{material: [QgsVectorLayer]}`` mapping — collected from those layers
+
+    ``trees`` is an optional point layer, collected the way the dialog's tree
+    layer is (``collect_qgis_area_vegetation``). The returned dict carries the
+    whole grid too (``"grid"``, row 0 = south), for tests that compare runs
+    cell by cell.
 
     Goes through the plugin's own builders — ``build_sdk_payload``,
     ``collect_qgis_area_buildings``, the ground-material collector and
@@ -83,6 +88,9 @@ def run_single_tile(api_key, analysis_type, *, weather_file, ground):
     from infrared_city_gis.services.qgis_area_buildings import (
         collect_qgis_area_buildings,
     )
+    from infrared_city_gis.services.qgis_area_vegetation import (
+        collect_qgis_area_vegetation,
+    )
     from infrared_city_gis.services.sdk_payloads import build_sdk_payload
     from infrared_city_gis.services.sdk_single_tile import (
         _single_tile_geometries,
@@ -99,6 +107,7 @@ def run_single_tile(api_key, analysis_type, *, weather_file, ground):
         crs="EPSG:4326",
         weather_file=weather_file if analysis_type in NEEDS_WEATHER else "",
         ground_material_layers=ground,
+        tree_layer=trees,
     )
 
     payload = build_sdk_payload(dlg)
@@ -120,10 +129,17 @@ def run_single_tile(api_key, analysis_type, *, weather_file, ground):
     if materials:
         payload = payload.model_copy(update={"ground_materials": materials}, deep=True)
 
+    vegetation = {}
+    if trees is not None:
+        vegetation = collect_qgis_area_vegetation(tile, trees)
+        assert vegetation, "no trees collected from the tree layer"
+        payload = payload.model_copy(update={"vegetation": vegetation}, deep=True)
+
     record(
         f"payload.{analysis_type}.{ground_label}",
         "ok",
-        f"{len(geometries)} meshes, materials {list(materials) or 'none'}",
+        f"{len(geometries)} meshes, materials {list(materials) or 'none'}"
+        + (f", {len(vegetation)} trees" if vegetation else ""),
     )
 
     client = InfraredClient(api_key=api_key)
@@ -141,5 +157,9 @@ def run_single_tile(api_key, analysis_type, *, weather_file, ground):
         "min": float(np.nanmin(grid)),
         "max": float(np.nanmax(grid)),
         "mean": float(np.nanmean(grid)),
-        "config": f"{dlg.input_signature()}, ground={ground_label}",
+        # ", trees=…" only when there are trees: the recorded baselines' config
+        # strings predate the parameter and are compared exactly.
+        "config": f"{dlg.input_signature()}, ground={ground_label}"
+                  + (f", trees={len(vegetation)}" if vegetation else ""),
+        "grid": grid,
     }
