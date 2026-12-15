@@ -68,7 +68,7 @@ def _show(polygon: dict) -> None:
     layer.dataProvider().addFeatures([feature])
     layer.renderer().setSymbol(QgsFillSymbol.createSimple({
         "color": "0,0,0,0", "outline_color": "#fff44f",  # lemon yellow
-        "outline_width": "1.2", "outline_style": "dash",
+        "outline_width": "0.8", "outline_style": "dash",
     }))
     project = QgsProject.instance()
     project.addMapLayer(layer, False)
