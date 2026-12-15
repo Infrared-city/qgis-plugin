@@ -171,9 +171,12 @@ v1.1.4).
   A run or a ground download does not, so several analyses run on one tile
   without re-picking. The toggle and the box layer follow through `subscribe()`,
   so an armed tile is never invisible (that is why it used to end at every run).
-- **Legend**: both paths legend a result the same way (backend range, then the
-  grid's own, with the manual min/max over both), so a tile and the same ground
-  run as an area are comparable (battle-scars 2026-09-29).
+- **Legend**: both paths legend a result over its own grid (an area run's
+  `min_legend`/`max_legend` is measured over the merged grid since SDK 1.0; a
+  single tile uses its grid's min/max, never the backend's per-job
+  recommendation), with the manual min/max over both and wind speed on its
+  fixed 0-20 m/s, so a tile and the same ground run as an area are comparable
+  (battle-scars 2026-12-15, INF-1328).
 
 Trees and ground materials are documented in
 [`vegetation-input.md`](vegetation-input.md) and
