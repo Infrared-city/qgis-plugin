@@ -61,6 +61,45 @@ expected numbers live in `tests/baselines/`, so a result only moves when the
 model does — re-record with `UPDATE_FIXTURES=1` / `UPDATE_BASELINE=1`. Every run
 writes a summary to `tests/results/`.
 
+### UTCI input e2e (before a PR)
+
+Run this on the PR's head commit whenever the PR changes plugin code, and say
+so in the PR description (the template has the line). It is not enforced:
+the test is paid, and the API key stays on your machine, so it never runs in CI.
+
+**What it does.** 7 single-tile UTCI runs on the Vienna reference tile, about
+**70 tokens**: bare, each ground material on its own (vegetation, water,
+asphalt, concrete, soil), and trees on their own. Each run is compared cell by
+cell with the bare run: an input must change UTCI where it lies (≥ 0.1 °C on
+its own cells, at least twice as much as 30 m away), and asphalt, the server's
+default surface, must change nothing. Details and the numbers measured on
+2026-12-14 are in
+[`docs/development-setup.md`](docs/development-setup.md#the-two-cost-gates).
+
+**Steps.**
+
+1. Check out the PR branch, and have a saved API key (the plugin's Save API Key
+   dialog) and a deps folder (start QGIS with the plugin once).
+2. Run it:
+
+   ```bash
+   # macOS / Linux (QGIS container)
+   INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh \
+       -m e2e -s infrared_city_gis/tests/test_e2e_utci_inputs.py
+   ```
+
+   On Windows `run_qgis_tests.sh` cannot start QGIS's Python; run pytest
+   through `C:\Program Files\QGIS 3.44.x\bin\python-qgis-ltr.bat` with the
+   deps folder and pytest on `sys.path`, QGIS's own numpy/pyarrow/shapely
+   loaded first (`utils/host_libs.adopt_host_libs`), as
+   [`docs/development-setup.md`, "Windows"](docs/development-setup.md#windows)
+   describes.
+3. Expect `8 passed`. A failure names the input and the numbers; the grids and
+   difference maps (GeoTIFF, open them in QGIS) and `summary.json` are in
+   `infrared_city_gis/tests/results/utci_inputs/<timestamp>/`.
+4. In the PR description tick "Ran it on this PR's head commit", with the
+   commit and the result line. Push again later, run again.
+
 Manual checks still matter for anything UI-shaped (full list in
 [`docs/manual-testing.md`](docs/manual-testing.md)):
 

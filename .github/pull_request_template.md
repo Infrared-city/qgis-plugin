@@ -6,24 +6,8 @@ Fixes INF-
 
 ## UTCI input e2e
 
-Tick ONE. The `PR checklist` check stays red until one is ticked, and for the
-first box the commit must be this PR's current head: a new push needs a new run.
+A reminder, not a gate: the test is paid and runs on your machine. Steps and
+cost: [CONTRIBUTING.md, "UTCI input e2e"](https://github.com/Infrared-city/qgis-plugin/blob/staging/CONTRIBUTING.md#utci-input-e2e-before-a-pr).
 
-- [ ] **UTCI input e2e passed** on commit `0000000`
-- [ ] **N/A**: no plugin code changed (docs, CI, a back-merge)
-
-<!--
-7 paid single-tile UTCI runs on the Vienna reference tile, about 70 tokens.
-Each input (ground materials one by one, trees) must change UTCI where it lies.
-See docs/development-setup.md, "The two cost gates".
-
-macOS / Linux:
-  INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh \
-      -m e2e -s infrared_city_gis/tests/test_e2e_utci_inputs.py
-Windows (with the local runner set up):
-  powershell -File %USERPROFILE%\.infrared-e2e\run_staging_e2e.ps1 -Pr <number>
-
-Paste the pytest summary line below, e.g. "8 passed in 33s".
--->
-
-Result:
+- [ ] Ran it on this PR's head commit: `<sha>`. Result: <!-- e.g. 8 passed in 33s -->
+- [ ] N/A: no plugin code changed (docs, CI, a back-merge)

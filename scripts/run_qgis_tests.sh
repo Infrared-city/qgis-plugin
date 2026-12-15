@@ -22,6 +22,15 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
+# A test path among the arguments REPLACES the default suite. pytest would
+# otherwise collect both, so `… -m e2e test_e2e_utci_inputs.py` used to run
+# every paid e2e test (about 230 tokens instead of 70).
+TARGET=(infrared_city_gis/tests/)
+for arg in "$@"; do
+    case "$arg" in -*) continue ;; esac
+    if [[ -e "${arg%%::*}" ]]; then TARGET=(); break; fi
+done
+
 # --- locate QGIS -------------------------------------------------------------
 
 if [[ "$(uname)" != "Darwin" ]]; then
@@ -30,7 +39,7 @@ if [[ "$(uname)" != "Darwin" ]]; then
         echo "qgis.core is not importable — run this inside a QGIS container" >&2
         exit 1
     }
-    exec python3 -m pytest infrared_city_gis/tests/ "$@"
+    exec python3 -m pytest ${TARGET[@]+"${TARGET[@]}"} "$@"
 fi
 
 APP="${QGIS_APP:-}"
@@ -102,4 +111,4 @@ done
     || echo "proj: proj.db NOT FOUND — CRS transforms will be unreliable" >&2
 export PYTHONPATH="$REPO:$PYLIBS${DEPS:+:$DEPS}:$PYDIR:$PYDIR/lib-dynload:$PYDIR/site-packages:$CONTENTS/Resources/python"
 
-exec "$PY" -m pytest infrared_city_gis/tests/ "$@"
+exec "$PY" -m pytest ${TARGET[@]+"${TARGET[@]}"} "$@"

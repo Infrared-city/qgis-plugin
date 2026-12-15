@@ -175,7 +175,7 @@ folder it finds, which is why the loop above seeds both.
 
 ```bash
 INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh -m e2e -s
-# only the input A/B:
+# only the input A/B (a test path replaces the default suite):
 INFRARED_API_KEY=… INFRARED_RUN_SIMULATIONS=1 ./scripts/run_qgis_tests.sh \
     -m e2e -s infrared_city_gis/tests/test_e2e_utci_inputs.py
 ```
@@ -199,14 +199,11 @@ concrete +0.10 °C, asphalt +0.01 °C; far away every one stays under 0.03 °C.
 2. `/ir-dev:audit-branch` — conventions, reinvention, doc sync on the diff.
 3. The manual round in [`manual-testing.md`](manual-testing.md). The suite
    covers logic, not what a dialog looks like.
-4. **The UTCI input e2e on the PR's head commit** (`test_e2e_utci_inputs.py`,
-   about 70 tokens), then tick its box in the PR description with that commit:
-   `- [x] **UTCI input e2e passed** on commit `<sha>``. The `PR checklist`
-   check (`.github/workflows/pr-checklist.yml`) stays red until the box names
-   the current head, or until **N/A** is ticked for a PR without plugin code
-   (docs, CI, a back-merge). The test needs a paid key, so it runs on your
-   machine, never in CI; the template carries the commands for macOS/Linux
-   and Windows.
+4. **The UTCI input e2e on the PR's head commit**, when the PR changes plugin
+   code (`test_e2e_utci_inputs.py`, about 70 tokens; steps in
+   [`CONTRIBUTING.md`](../CONTRIBUTING.md#utci-input-e2e-before-a-pr)), and
+   say so in the PR description. A reminder in the PR template, not a gate:
+   the key stays on your machine, so the test never runs in CI.
 5. Check the merge gate the script reports: `infrared-sdk` must be pinned
    **exactly** (`==X.Y.Z`), and that version must be installable **from PyPI**
    and not yanked. TestPyPI does not count — `deps_bootstrap` has no index-URL

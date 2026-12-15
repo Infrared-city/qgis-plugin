@@ -112,18 +112,24 @@ class _Runs:
 
     def __init__(self, api_key, weather, ground_layers, scene):
         self.key, self.weather, self.layers, self.scene = api_key, weather, ground_layers, scene
-        self.grids = {}
+        self.grids, self.failed = {}, {}
         self.summary = {"site": SITE, "runs": {}, "effects": {}}
 
     def get(self, name):
+        if name in self.failed:   # never re-submit a paid run that already failed
+            raise RuntimeError(f"the {name} run failed earlier: {self.failed[name]}")
         if name not in self.grids:
             ground = trees = None
             if name in MATERIALS:
                 ground = {name: self.layers[self.scene["source"][name]]}
             elif name == "trees":
                 trees = self.scene["tree_layer"]
-            stats = run_single_tile(self.key, UTCI, weather_file=self.weather,
-                                    ground=ground, trees=trees)
+            try:
+                stats = run_single_tile(self.key, UTCI, weather_file=self.weather,
+                                        ground=ground, trees=trees)
+            except Exception as e:
+                self.failed[name] = e
+                raise
             self.grids[name] = stats.pop("grid")
             self.summary["runs"][name] = {k: (round(v, 3) if isinstance(v, float) else v)
                                           for k, v in stats.items()}
@@ -162,9 +168,8 @@ def _assert_local_effect(name, on, far):
     assert on["mean_abs"] >= MIN_EFFECT_C, (
         f"{name} moved UTCI by only {on['mean_abs']:.3f} °C on its own cells — the "
         "input is not reaching the model, or the model ignores it")
-    if far["cells"] < MIN_CELLS:
-        # The recorded asphalt layer covers the whole tile: no control area.
-        return
+    assert far["cells"] >= MIN_CELLS, (
+        f"{name}: only {far['cells']} cells far from the input — no control area")
     assert on["mean_abs"] >= LOCALITY * far["mean_abs"], (
         f"{name} moved UTCI as much far away ({far['mean_abs']:.3f} °C) as on its own "
         f"cells ({on['mean_abs']:.3f} °C) — the change is not where the input is")
@@ -179,8 +184,9 @@ def test_ground_material_changes_utci_where_it_lies(runs, scene, material):
 def test_the_default_surface_changes_nothing(runs, scene):
     """Asphalt everywhere is what the server assumes anyway: UTCI must stay put."""
     on, _ = runs.compare(DEFAULT_SURFACE, scene["masks"][scene["source"][DEFAULT_SURFACE]])
-    assert abs(on["mean"]) < MIN_EFFECT_C, (
-        f"{DEFAULT_SURFACE} on its own moved UTCI by {on['mean']:+.3f} °C on average — "
+    # mean_abs, not the signed mean: warming here and cooling there must not cancel.
+    assert on["mean_abs"] < MIN_EFFECT_C, (
+        f"{DEFAULT_SURFACE} on its own moved UTCI by {on['mean_abs']:.3f} °C per cell — "
         "it is no longer the surface the server composes where none is given")
 
 
