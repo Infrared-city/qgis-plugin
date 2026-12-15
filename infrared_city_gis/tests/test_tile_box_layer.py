@@ -121,3 +121,66 @@ def test_the_run_dialog_opens_on_an_armed_tile_with_nothing_selected(box):
     bbox, armed = opening_bbox()
     assert armed is sts.peek()
     assert bbox == pytest.approx((LON, LAT, LON + D, LAT + D))
+
+
+def test_unticking_the_box_layer_disarms(box):
+    """A hidden box must not keep steering runs from a tile the map no longer shows."""
+    from qgis.core import QgsProject
+    from qgis.PyQt.QtWidgets import QApplication
+
+    sts, tile_box_layer = box
+    _arm(sts)
+    node = QgsProject.instance().layerTreeRoot().findLayer(tile_box_layer.box_layer().id())
+    node.setItemVisibilityChecked(False)
+    QApplication.processEvents()   # the disarm is deferred out of the signal
+
+    assert not sts.is_armed()
+    assert tile_box_layer.box_layer() is None
+
+
+def test_the_box_is_never_a_building_candidate(box):
+    """Renamed to hold "building", it would extrude the whole tile as one block."""
+    from infrared_city_gis.services.building_layer_picker import building_candidates
+
+    sts, tile_box_layer = box
+    _arm(sts)
+    tile_box_layer.box_layer().setName("building tile")
+
+    candidates, rejected = building_candidates(BOX)
+    assert candidates == []
+    assert not any("building tile" in r for r in rejected)
+
+
+class _SavedKeyDialog:
+    """Stands in for the API-key dialog: accepting it saves ``new_key``."""
+
+    new_key = ""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def show(self):
+        pass
+
+    def exec(self):
+        _SavedKeyDialog.saved = _SavedKeyDialog.new_key
+        return 1
+
+
+@pytest.mark.parametrize("new_key, stays_armed", [("key-B", False), ("key-A", True)])
+def test_a_different_api_key_releases_the_tile(box, monkeypatch, new_key, stays_armed):
+    """A key change is an account change: an armed tile must not carry into it."""
+    from unittest.mock import MagicMock
+
+    from infrared_city_gis import infrared_city_gis as plugin
+
+    sts, _ = box
+    _arm(sts)
+    _SavedKeyDialog.saved, _SavedKeyDialog.new_key = "key-A", new_key
+    monkeypatch.setattr(plugin, "InfraredCitySaveAuthDialog", _SavedKeyDialog)
+    monkeypatch.setattr(plugin, "get_api_key", lambda: _SavedKeyDialog.saved)
+    fake = MagicMock()
+
+    plugin.InfraredCityGIS.save_api_key(fake)
+
+    assert sts.is_armed() is stays_armed

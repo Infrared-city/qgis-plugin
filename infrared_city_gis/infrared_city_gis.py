@@ -469,8 +469,8 @@ class InfraredCityGIS:
         """Arm single-tile mode by picking a 512 m tile, or release it.
 
         Pressed, every run is ONE job on that box. Releasing it (or deleting
-        the box layer) returns to area mode driven by the QGIS feature
-        selection; nothing else does.
+        or unticking the box layer, or saving a different API key) returns to
+        area mode driven by the QGIS feature selection; nothing else does.
         """
         if single_tile_selection.is_armed():
             single_tile_selection.clear()
@@ -532,6 +532,7 @@ class InfraredCityGIS:
 
     def save_api_key(self):
         """Open the API key save dialog."""
+        previous_key = get_api_key()
         self.dlg = InfraredCitySaveAuthDialog(
             self.iface.mainWindow(),
             saved_key_rejected=self._saved_key_rejected,
@@ -547,6 +548,17 @@ class InfraredCityGIS:
             # server AND saved — unlock the rest of the toolbar.
             self._saved_key_rejected = False
             self._set_authed_actions_enabled(True)
+            # A changed key is a changed account: a tile armed before must not
+            # carry into runs billed to the new one. The one exception to "only
+            # the user ends single-tile mode". Re-saving the same key keeps it.
+            if get_api_key() != previous_key and single_tile_selection.is_armed():
+                single_tile_selection.clear()
+                logger.info("API key changed — single-tile mode released")
+                self.iface.messageBar().pushInfo(
+                    "Infrared City",
+                    "The API key changed, so the selected tile was cleared. "
+                    "Select it again to run on it.",
+                )
             logger.info("API key save dialog closed successfully (verified)")
         else:
             logger.info("API key save dialog cancelled")

@@ -57,7 +57,7 @@ The plugin adds these actions (left to right):
 
 The toolbar button is a **toggle**. Pressed means a 512×512 m box is armed and
 the next run is ONE job (~10 tokens) instead of the four the area tiler would
-charge. Only the user ends the mode (the toggle, or deleting the box layer); a run or a ground-material download does not.
+charge. Only the user ends the mode (the toggle, or deleting or unticking the box layer) — plus one safety exception, a changed API key; a run or a ground-material download does not.
 
 - ☐ **Pick a tile** — Select tile → click on the map, with any layer active (a ground-material layer, a raster). Expect a dashed lemon-yellow box on a **Selected tile (512 m)** layer at the top of the panel **and the toolbar button pressed**.
 - ☐ **A second pick replaces the box** — pick again elsewhere. Expect one box layer, at the new place.
@@ -65,11 +65,12 @@ charge. Only the user ends the mode (the toggle, or deleting the box layer); a r
 - ☐ **Run Simulation reads 1 tile** — with the button pressed, expect the title **1 tile · ~10 tokens**. This is the regression to watch: it must not say 4 or 9. The run is the picked BOX, not the hull of the highlighted buildings, which extends past it.
 - ☐ **Download ground materials keeps the mode** — download with the button pressed, then reopen Run Simulation. Expect it **still** armed, so you can run on the materials you just downloaded without re-picking.
 - ☐ **A run keeps the tile** — submit a simulation. Expect the yellow box **and** the pressed button to stay; reopening Run Simulation still reads **1 tile · ~10 tokens**, so a second analysis runs on the same tile without re-picking.
-- ☐ **Saving an API key keeps the tile** — save the key again with a tile armed. Expect the box and the pressed button to stay.
+- ☐ **Re-saving the same API key keeps the tile** — save the same key again with a tile armed. Expect the box and the pressed button to stay.
 - ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the box layer removed, and the button released.
 - ☐ **Release does not re-open the pick dialog** — clicking a pressed button only releases.
 - ☐ **Deleting the box disarms** — with the button pressed, remove the *Selected tile (512 m)* layer from the panel. Expect the button released, and Run Simulation back in area mode.
-- ☐ **Saving an API key releases it** — a tile picked under one account must not carry into another.
+- ☐ **Hiding the box disarms** — untick the *Selected tile (512 m)* layer in the panel. Expect the layer gone, the button released, and Run Simulation back in area mode: a hidden box must not keep steering runs.
+- ☐ **A different API key releases it** — save a different (valid) key with a tile armed. Expect the box gone, the button released, and a message that the tile was cleared: a tile picked under one account must not carry into runs billed to another.
 
 ## 4. Download ground materials
 

@@ -14,8 +14,10 @@ charges nine jobs for. The box is what lives here, and it is what the map shows:
 :mod:`tile_box_layer` draws it on a layer of its own. The pick no longer depends
 on the active layer at all; the buildings are chosen in the Run dialog.
 
-**Only the user ends the mode**: by releasing the toolbar toggle or deleting the
-box layer (plugin unload clears it too). A run or a fetch does not, so several
+**Only the user ends the mode**: by releasing the toolbar toggle, or deleting or
+unticking the box layer (plugin unload clears it too). One safety exception: a
+saved API key that differs from the previous one ends it, so a tile cannot carry
+into runs billed to another account. A run or a fetch does not, so several
 analyses can run on one tile without re-picking. It used to end at every run,
 because an armed tile nothing on the map showed is how a forgotten pick
 silently shrank a later ground-material fetch; the yellow box layer and the

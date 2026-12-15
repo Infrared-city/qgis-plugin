@@ -33,6 +33,7 @@ from qgis.core import (
 )
 
 from ..infrared_logger import logger
+from . import tile_box_layer
 
 #: Above this share of the run area under footprints, the dialog warns. Dense
 #: city centres reach about half; a footprint layer above 60% is far more
@@ -43,11 +44,19 @@ _NAME_HINT = "building"
 
 
 def polygon_layers() -> List[QgsVectorLayer]:
-    """Every polygon vector layer, in the order of the Layers panel."""
+    """Every polygon vector layer, in the order of the Layers panel.
+
+    Leaves out the plugin's own tile box: it always has one feature in the run
+    area, so it would be listed in the "no buildings layer" note, and a user
+    who renamed it to hold "building" would extrude the whole tile as one block.
+    Matched by layer id, not name, for exactly that reason.
+    """
+    box = tile_box_layer.box_layer()
+    box_id = box.id() if box is not None else None
     out: List[QgsVectorLayer] = []
     for node in QgsProject.instance().layerTreeRoot().findLayers():
         layer = node.layer()
-        if not isinstance(layer, QgsVectorLayer):
+        if not isinstance(layer, QgsVectorLayer) or layer.id() == box_id:
             continue
         if layer.geometryType() == QgsWkbTypes.PolygonGeometry:
             out.append(layer)

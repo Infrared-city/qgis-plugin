@@ -166,8 +166,11 @@ v1.1.4).
   trees and ground materials embedded in the payload, instead of the area tiler,
   which steps every 256 m and would make four jobs of it. The Download ground
   materials dialog downloads exactly the box.
-- **Lifecycle**: only the user ends the mode, by clicking the pressed button or
-  deleting the box layer (`layersWillBeRemoved`); plugin unload clears it too.
+- **Lifecycle**: only the user ends the mode, by clicking the pressed button,
+  deleting the box layer (`layersWillBeRemoved`) or unticking it
+  (`visibilityChanged`); plugin unload clears it too. One safety exception: a
+  saved API key that differs from the previous one releases it, so a tile
+  cannot carry into runs billed to another account.
   A run or a ground download does not, so several analyses run on one tile
   without re-picking. The toggle and the box layer follow through `subscribe()`,
   so an armed tile is never invisible (that is why it used to end at every run).

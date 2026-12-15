@@ -8,9 +8,10 @@ anyway. The box is now its own layer, at the top of the Layers panel, whatever
 layer is active.
 
 The layer mirrors :mod:`single_tile_selection`: :func:`sync` is subscribed to it,
-so arming draws the box and disarming (a submitted run, the toolbar toggle, an
-API-key change) removes it. The other way round, deleting the layer by hand
-disarms, the way clearing the highlight used to.
+so arming draws the box and disarming (the toolbar toggle, a changed API key)
+removes it. The other way round, deleting the layer or unticking it in the
+Layers panel disarms: a hidden box must not keep steering runs and downloads
+from a tile the map no longer shows.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from qgis.core import (
     QgsProject,
     QgsVectorLayer,
 )
+from qgis.PyQt.QtCore import QTimer
 
 from ..infrared_logger import logger
 from . import single_tile_selection
@@ -74,6 +76,8 @@ def _show(polygon: dict) -> None:
     project.addMapLayer(layer, False)
     project.layerTreeRoot().insertLayer(0, layer)
     _layer_id = layer.id()
+    project.layerTreeRoot().findLayer(layer.id()).visibilityChanged.connect(
+        _on_visibility_changed)
     if not _watching:
         project.layersWillBeRemoved.connect(_on_layers_removed)
         _watching = True
@@ -94,3 +98,11 @@ def _on_layers_removed(layer_ids) -> None:
         _layer_id = None
         logger.info("Tile box layer deleted — single-tile mode released")
         single_tile_selection.clear()
+
+
+def _on_visibility_changed(node) -> None:
+    if _layer_id is not None and not node.itemVisibilityChecked():
+        logger.info("Tile box hidden — single-tile mode released")
+        # Deferred: disarming removes this very node, which must not happen
+        # while it is still emitting the signal.
+        QTimer.singleShot(0, single_tile_selection.clear)
