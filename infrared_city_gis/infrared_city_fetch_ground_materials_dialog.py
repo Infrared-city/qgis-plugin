@@ -115,7 +115,7 @@ class InfraredCityFetchGroundMaterialsDialog(QtWidgets.QDialog):
         # exactly that ground. A fetch never disarms: it is preparation for a
         # run on this tile, and ending the mode here would make the user
         # re-pick to use what they just fetched.
-        _armed = single_tile_selection.peek()
+        _armed = single_tile_selection.current()
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             self.polygon = _armed.polygon

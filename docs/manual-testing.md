@@ -69,7 +69,7 @@ charge. Only the user ends the mode (the toggle, or deleting or unticking the bo
 - ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the box layer removed, and the button released.
 - ☐ **Release does not re-open the pick dialog** — clicking a pressed button only releases.
 - ☐ **Deleting the box disarms** — with the button pressed, remove the *Selected tile (512 m)* layer from the panel. Expect the button released, and Run Simulation back in area mode.
-- ☐ **Hiding the box disarms** — untick the *Selected tile (512 m)* layer in the panel. Expect the layer gone, the button released, and Run Simulation back in area mode: a hidden box must not keep steering runs.
+- ☐ **Hiding the box disarms** — untick the *Selected tile (512 m)* layer in the panel (also after dragging it into a group, or by unticking that group). Expect the layer gone, the button released, and Run Simulation back in area mode: a hidden box must not keep steering runs.
 - ☐ **A different API key releases it** — save a different (valid) key with a tile armed. Expect the box gone, the button released, and a message that the tile was cleared: a tile picked under one account must not carry into runs billed to another.
 
 ## 4. Download ground materials

@@ -184,3 +184,39 @@ def test_a_different_api_key_releases_the_tile(box, monkeypatch, new_key, stays_
     plugin.InfraredCityGIS.save_api_key(fake)
 
     assert sts.is_armed() is stays_armed
+
+
+@pytest.mark.parametrize("untick", ["box", "group"])
+def test_a_box_moved_into_a_group_still_disarms_when_hidden(box, untick):
+    """Moving the box makes QGIS replace its node; hiding it must still disarm."""
+    from qgis.core import QgsProject
+    from qgis.PyQt.QtWidgets import QApplication
+
+    sts, tile_box_layer = box
+    _arm(sts)
+    root = QgsProject.instance().layerTreeRoot()
+    node = root.findLayer(tile_box_layer.box_layer().id())
+    group = root.addGroup("my group")
+    group.addChildNode(node.clone())
+    root.removeChildNode(node)
+    moved = root.findLayer(tile_box_layer.box_layer().id())
+    assert moved is not None and moved.parent() is group
+
+    (moved if untick == "box" else group).setItemVisibilityChecked(False)
+    QApplication.processEvents()
+
+    assert not sts.is_armed()
+
+
+def test_a_tile_picked_under_another_key_is_released(box, monkeypatch):
+    """However the key changed, a dialog that runs or bills must not see the old tile."""
+    from infrared_city_gis.services import secret_manager
+
+    sts, _ = box
+    monkeypatch.setattr(secret_manager, "get_api_key", lambda: "key-A")
+    _arm(sts)
+    assert sts.current() is not None
+
+    monkeypatch.setattr(secret_manager, "get_api_key", lambda: "key-B")
+    assert sts.current() is None
+    assert not sts.is_armed()

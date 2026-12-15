@@ -29,6 +29,7 @@ the toolbar toggle stays in step without every caller having to know it exists.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -44,6 +45,8 @@ class SingleTileSelection:
     center_lat: float      # clicked centre latitude (WGS84)
     bbox: Tuple[float, float, float, float]  # (west, south, east, north) WGS84
     crs: str               # always "EPSG:4326"
+    #: SHA-256 of the API key the tile was picked under (never the key itself).
+    key_fingerprint: str = ""
 
 
 _PENDING: Optional[SingleTileSelection] = None
@@ -89,12 +92,34 @@ def set_selection(
         center_lat=float(center_lat),
         bbox=tuple(bbox),  # type: ignore[arg-type]
         crs=crs,
+        key_fingerprint=_key_fingerprint(),
     )
     _notify()
 
 
 def peek() -> Optional[SingleTileSelection]:
     """The armed selection, or ``None``. Does not change anything."""
+    return _PENDING
+
+
+def _key_fingerprint() -> str:
+    from .secret_manager import get_api_key
+
+    return hashlib.sha256(get_api_key().encode("utf-8")).hexdigest()
+
+
+def current() -> Optional[SingleTileSelection]:
+    """The armed selection if it was picked under the API key in use now.
+
+    What a dialog that may run or bill must read, not :func:`peek`. A tile
+    picked under another key is released here, whatever changed the key: the
+    Save API Key dialog releases it itself, but a key can also change outside
+    it (the environment variable, another profile's settings), and a tile must
+    not carry into runs billed to another account.
+    """
+    if _PENDING is not None and _PENDING.key_fingerprint != _key_fingerprint():
+        logger.info("API key changed since the tile was picked — single-tile mode released")
+        clear()
     return _PENDING
 
 

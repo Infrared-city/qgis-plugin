@@ -87,7 +87,7 @@ def opening_bbox():
     nothing on the map, so reading the active layer's selection first refused
     every tile run with "Nothing is selected" (INF-1323).
     """
-    armed = single_tile_selection.peek()
+    armed = single_tile_selection.current()
     if armed is not None:
         return armed.bbox, armed
     return get_selected_bbox(), None
@@ -227,7 +227,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.reject()
             return
 
-        _armed = single_tile_selection.peek()
+        _armed = single_tile_selection.current()
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             # The stored BOX, not the hull of the buildings it selected: whole

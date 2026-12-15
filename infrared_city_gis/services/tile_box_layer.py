@@ -51,13 +51,16 @@ def box_layer() -> Optional[QgsVectorLayer]:
 
 
 def unwatch() -> None:
-    """Stop listening for layer removal (plugin unload)."""
+    """Stop listening for layer removal and visibility (plugin unload)."""
     global _watching
     if _watching:
-        try:
-            QgsProject.instance().layersWillBeRemoved.disconnect(_on_layers_removed)
-        except (TypeError, RuntimeError) as e:
-            logger.debug("tile box: removal signal was not connected: %s", e)
+        project = QgsProject.instance()
+        for signal, slot in ((project.layersWillBeRemoved, _on_layers_removed),
+                             (project.layerTreeRoot().visibilityChanged, _on_visibility_changed)):
+            try:
+                signal.disconnect(slot)
+            except (TypeError, RuntimeError) as e:
+                logger.debug("tile box: signal was not connected: %s", e)
         _watching = False
 
 
@@ -76,10 +79,11 @@ def _show(polygon: dict) -> None:
     project.addMapLayer(layer, False)
     project.layerTreeRoot().insertLayer(0, layer)
     _layer_id = layer.id()
-    project.layerTreeRoot().findLayer(layer.id()).visibilityChanged.connect(
-        _on_visibility_changed)
     if not _watching:
         project.layersWillBeRemoved.connect(_on_layers_removed)
+        # The ROOT, not the box's own node: moving the box into a group makes
+        # QGIS replace its node, and a handler on the old one went silent.
+        project.layerTreeRoot().visibilityChanged.connect(_on_visibility_changed)
         _watching = True
     logger.info("Tile box drawn on layer %r", LAYER_NAME)
 
@@ -100,8 +104,10 @@ def _on_layers_removed(layer_ids) -> None:
         single_tile_selection.clear()
 
 
-def _on_visibility_changed(node) -> None:
-    if _layer_id is not None and not node.itemVisibilityChecked():
+def _on_visibility_changed(_node) -> None:
+    # Any node: unticking a group that holds the box hides it too.
+    node = QgsProject.instance().layerTreeRoot().findLayer(_layer_id) if _layer_id else None
+    if node is not None and not node.isVisible():
         logger.info("Tile box hidden — single-tile mode released")
         # Deferred: disarming removes this very node, which must not happen
         # while it is still emitting the signal.
