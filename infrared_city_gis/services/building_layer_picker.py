@@ -8,14 +8,17 @@ block, parcel or mask layer, and every cell under a "building" comes back with
 no value. That looked like "UTCI only on the streets": the yards, the lawns and
 everything else inside the blocks were blank, with or without ground materials.
 
-So the layer is now chosen in the dialog, and the dialog says how much of the
-run area that layer covers. The default is the layer the selection was made on:
-the tile pick's reference layer, or the active layer for an area selection.
+So the layer is now chosen in the dialog, and only from layers that can be the
+buildings of THIS run: polygon layers with "building" in their name and
+features inside the run area. Each entry shows that count, so two layers with
+the same name (two fetches) are told apart. When none qualifies, the dropdown
+is empty and the dialog says what each layer lacks. The dialog also says how
+much of the run area the chosen layer covers.
 """
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from qgis.core import (
     QgsCoordinateReferenceSystem,
@@ -30,6 +33,7 @@ from qgis.core import (
 )
 
 from ..infrared_logger import logger
+from . import tile_box_layer
 
 #: Above this share of the run area under footprints, the dialog warns. Dense
 #: city centres reach about half; a footprint layer above 60% is far more
@@ -40,51 +44,123 @@ _NAME_HINT = "building"
 
 
 def polygon_layers() -> List[QgsVectorLayer]:
-    """Every polygon vector layer, in the order of the Layers panel."""
+    """Every polygon vector layer, in the order of the Layers panel.
+
+    Leaves out the plugin's own tile box: it always has one feature in the run
+    area, so it would be listed in the "no buildings layer" note, and a user
+    who renamed it to hold "building" would extrude the whole tile as one block.
+    Matched by layer id, not name, for exactly that reason.
+    """
+    box = tile_box_layer.box_layer()
+    box_id = box.id() if box is not None else None
     out: List[QgsVectorLayer] = []
     for node in QgsProject.instance().layerTreeRoot().findLayers():
         layer = node.layer()
-        if not isinstance(layer, QgsVectorLayer):
+        if not isinstance(layer, QgsVectorLayer) or layer.id() == box_id:
             continue
         if layer.geometryType() == QgsWkbTypes.PolygonGeometry:
             out.append(layer)
     return out
 
 
+def _area_in_layer_crs(layer: QgsVectorLayer, polygon: dict) -> QgsGeometry:
+    """The WGS84 *polygon* as a geometry in *layer*'s CRS."""
+    wgs84 = QgsCoordinateReferenceSystem("EPSG:4326")
+    to_layer = QgsCoordinateTransform(wgs84, layer.crs(), QgsProject.instance())
+    ring = [to_layer.transform(QgsPointXY(lon, lat))
+            for lon, lat in polygon["coordinates"][0]]
+    return QgsGeometry.fromPolygonXY([ring])
+
+
+def features_in_area(layer: QgsVectorLayer, polygon: dict) -> int:
+    """How many of *layer*'s features touch the WGS84 *polygon*."""
+    try:
+        area_geom = _area_in_layer_crs(layer, polygon)
+        request = QgsFeatureRequest().setFilterRect(area_geom.boundingBox())
+        request.setNoAttributes()
+        return sum(1 for f in layer.getFeatures(request)
+                   if f.hasGeometry() and f.geometry().intersects(area_geom))
+    except Exception as e:  # noqa: BLE001 - an unreadable layer just does not qualify
+        logger.warning("Counting features of %r failed: %s", layer.name(), e)
+        return 0
+
+
+def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLayer, int]], List[str]]:
+    """The layers that can be this run's buildings, and why the others cannot.
+
+    A candidate is a polygon layer with "building" in its name and at least one
+    feature in *polygon*; it comes with that count. The second list says, per
+    layer named like buildings that did not qualify, what it lacks; other
+    polygon layers are listed only when nothing qualifies, so the user sees
+    where their buildings may be.
+    """
+    candidates: List[Tuple[QgsVectorLayer, int]] = []
+    rejected: List[str] = []
+    if polygon is None:
+        return candidates, rejected
+    unnamed: List[str] = []
+    for layer in polygon_layers():
+        named = _NAME_HINT in layer.name().lower()
+        count = features_in_area(layer, polygon)
+        if named and count:
+            candidates.append((layer, count))
+        elif named:
+            rejected.append(f"'{layer.name()}': no features in this area")
+        elif count:
+            unnamed.append(f"'{layer.name()}': {count} feature{'s' if count != 1 else ''} here, but no "
+                           f'"{_NAME_HINT}" in its name')
+    for layer in QgsProject.instance().mapLayers().values():
+        if not isinstance(layer, QgsVectorLayer) or _NAME_HINT not in layer.name().lower():
+            continue
+        if layer.geometryType() != QgsWkbTypes.PolygonGeometry:
+            rejected.append(f"'{layer.name()}': not a polygon layer")
+    if not candidates:
+        rejected.extend(unnamed)
+    return candidates, rejected
+
+
 def default_building_layer(
-    layers: List[QgsVectorLayer], preferred: Optional[QgsVectorLayer],
+    candidates: List[Tuple[QgsVectorLayer, int]], preferred: Optional[QgsVectorLayer],
 ) -> Optional[QgsVectorLayer]:
-    """The layer to preselect: *preferred*, else the first named like buildings."""
+    """*preferred* if it is a candidate, else the candidate with most features."""
+    layers = [layer for layer, _ in candidates]
     if preferred is not None and preferred in layers:
         return preferred
-    for layer in layers:
-        if _NAME_HINT in layer.name().lower():
-            return layer
-    return layers[0] if layers else None
+    return max(candidates, key=lambda c: c[1])[0] if candidates else None
 
 
 def populate_building_layer_dropdown(
-    combo, preferred: Optional[QgsVectorLayer] = None,
-) -> Optional[QgsVectorLayer]:
-    """Fill *combo* with the polygon layers and select the default one.
+    combo, polygon: Optional[dict], preferred: Optional[QgsVectorLayer] = None,
+) -> Tuple[Optional[QgsVectorLayer], List[str]]:
+    """Fill *combo* with this run's candidate layers and select the default.
 
-    Returns the selected layer, or ``None`` when the project has no polygon
-    layer at all.
+    Returns the selected layer (``None`` when nothing qualifies) and the
+    reasons the other layers were left out.
     """
     combo.clear()
-    layers = polygon_layers()
-    for layer in layers:
-        combo.addItem(layer.name(), layer)
-    chosen = default_building_layer(layers, preferred)
+    candidates, rejected = building_candidates(polygon)
+    for layer, count in candidates:
+        combo.addItem(f"{layer.name()} — {count} in area", layer)
+    chosen = default_building_layer(candidates, preferred)
     if chosen is not None:
-        combo.setCurrentIndex(layers.index(chosen))
+        combo.setCurrentIndex([layer for layer, _ in candidates].index(chosen))
     logger.info(
-        "Buildings layer dropdown: %d polygon layer(s); preselected %r "
-        "(preferred %r)",
-        len(layers), chosen.name() if chosen else None,
-        preferred.name() if preferred else None,
+        "Buildings layer dropdown: %d candidate(s) %s; preselected %r; left out: %s",
+        len(candidates), [(layer.name(), n) for layer, n in candidates],
+        chosen.name() if chosen else None, rejected,
     )
-    return chosen
+    return chosen, rejected
+
+
+def no_candidate_note(rejected: List[str]) -> str:
+    """The red note shown when no layer can be the buildings of this run."""
+    note = ('No buildings layer for this area. It must be a polygon layer, have '
+            f'"{_NAME_HINT}" in its name, and have features inside the selected area.')
+    if rejected:
+        note += "\nFound: " + " · ".join(rejected)
+    else:
+        note += "\nThe project has no polygon layer."
+    return note
 
 
 def selected_building_layer(combo) -> Optional[QgsVectorLayer]:
@@ -101,11 +177,7 @@ def footprint_coverage(layer: QgsVectorLayer, polygon: dict):
     at 1. Returns ``(0, None)`` when it cannot be measured.
     """
     try:
-        wgs84 = QgsCoordinateReferenceSystem("EPSG:4326")
-        to_layer = QgsCoordinateTransform(wgs84, layer.crs(), QgsProject.instance())
-        ring = [to_layer.transform(QgsPointXY(lon, lat))
-                for lon, lat in polygon["coordinates"][0]]
-        area_geom = QgsGeometry.fromPolygonXY([ring])
+        area_geom = _area_in_layer_crs(layer, polygon)
 
         measure = QgsDistanceArea()
         measure.setSourceCrs(layer.crs(), QgsProject.instance().transformContext())
@@ -131,10 +203,7 @@ def footprint_coverage(layer: QgsVectorLayer, polygon: dict):
 
 def describe_coverage(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -> str:
     """The one-line note shown under the dropdown (and logged)."""
-    if layer is None:
-        return ("No polygon layer in the project. Add your buildings layer "
-                "before running.")
-    if polygon is None:
+    if layer is None or polygon is None:
         return ""
     count, share = footprint_coverage(layer, polygon)
     if share is None:

@@ -115,10 +115,11 @@ def resolve_legend(analysis_type, sub_analysis_type, run_range, grid_range, over
     """The legend range of a result, each bound picked on its own.
 
     In order: the dialog's manual value; the registry's fixed scale for
-    :data:`FIXED_SCALE_ANALYSES`; the range the run reported (the backend's
-    recommendation on a single tile, the SDK's measured range on an area —
-    SDK 1.0, DEVIATIONS D214); the grid's own min/max. Shared by the area and
-    single-tile paths so the same scenario legends the same in both.
+    :data:`FIXED_SCALE_ANALYSES`; the range the run reported (an area run's
+    ``min_legend``/``max_legend``, which SDK 1.0 measures over the merged grid
+    — DEVIATIONS D214); the grid's own min/max. A single tile passes no run
+    range, so both paths end on the grid's own range and the same scenario
+    legends the same in both (INF-1328).
     """
     fixed = None
     if str(analysis_type) in FIXED_SCALE_ANALYSES:
@@ -170,8 +171,8 @@ def _build_color_ramp_items(visual_config, analysis_type, vmin=None, vmax=None):
         return shader, color_items, cat_vmin, cat_vmax
 
     # ---- numerical values ----
-    # The caller's range (backend legend > grid range, with the dialog's manual
-    # values over both) wins. The registry's numeric `steps` is the analysis'
+    # The caller's range (from resolve_legend: the run's measured range or the
+    # grid's own, with the dialog's manual values over both) wins. The registry's numeric `steps` is the analysis'
     # full scale — UTCI's is [-40, 46] since registry 1.6 — and is only a
     # fallback: letting it win painted a 23-31 C grid in a single band of an
     # 86-degree ramp and ignored the manual min/max.

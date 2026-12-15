@@ -6,19 +6,22 @@ ground-material dialogs read it, and a run submitted from an armed box goes
 through ``analyses.execute`` as ONE job instead of the area tiler, which steps
 every 256 m and would turn a 512 m box into four.
 
-**The BOX is stored, not the buildings.** The pick also selects the buildings
-inside it, but their convex hull is not the box: ``selectByRect`` takes whole
-features, so a building straddling an edge pulls the hull past it — measured at
-617 x 586 m for a 512 m pick, which the tiler charges nine jobs for. Deriving
-the run polygon from the selection instead of storing the box is exactly that
-bug, so the box is what lives here.
+**The BOX is stored, not the buildings.** A pick used to select the buildings
+inside it on the active layer, and their convex hull is not the box:
+``selectByRect`` takes whole features, so a building straddling an edge pulls
+the hull past it — measured at 617 x 586 m for a 512 m pick, which the tiler
+charges nine jobs for. The box is what lives here, and it is what the map shows:
+:mod:`tile_box_layer` draws it on a layer of its own. The pick no longer depends
+on the active layer at all; the buildings are chosen in the Run dialog.
 
-**The mode ends when a simulation is submitted**, releasing the toggle and the
-map selection together. That pairing is the point: clearing one and not the
-other is what made an armed tile invisible, and then a forgotten pick silently
-shrank a later ground-material fetch. A fetch does NOT end it — a fetch is
-preparation for a run on the same tile, and ending it there would make the user
-re-pick to use what they just fetched.
+**Only the user ends the mode**: by releasing the toolbar toggle, or deleting or
+unticking the box layer (plugin unload clears it too). One safety exception: a
+saved API key that differs from the previous one ends it, so a tile cannot carry
+into runs billed to another account. A run or a fetch does not, so several
+analyses can run on one tile without re-picking. It used to end at every run,
+because an armed tile nothing on the map showed is how a forgotten pick
+silently shrank a later ground-material fetch; the yellow box layer and the
+pressed toggle now show it the whole time (INF-1323).
 
 Anything that changes the armed state notifies :func:`subscribe` listeners, so
 the toolbar toggle stays in step without every caller having to know it exists.
@@ -26,6 +29,7 @@ the toolbar toggle stays in step without every caller having to know it exists.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -41,8 +45,8 @@ class SingleTileSelection:
     center_lat: float      # clicked centre latitude (WGS84)
     bbox: Tuple[float, float, float, float]  # (west, south, east, north) WGS84
     crs: str               # always "EPSG:4326"
-    building_count: int    # how many features were highlighted at pick time
-    layer_id: str = ""     # the layer the pick was made on: the run's default buildings
+    #: SHA-256 of the API key the tile was picked under (never the key itself).
+    key_fingerprint: str = ""
 
 
 _PENDING: Optional[SingleTileSelection] = None
@@ -79,8 +83,6 @@ def set_selection(
     center_lat: float,
     bbox,
     crs: str = "EPSG:4326",
-    building_count: int = 0,
-    layer_id: str = "",
 ) -> None:
     """Arm a freshly picked tile, replacing any previous one."""
     global _PENDING
@@ -90,14 +92,34 @@ def set_selection(
         center_lat=float(center_lat),
         bbox=tuple(bbox),  # type: ignore[arg-type]
         crs=crs,
-        building_count=int(building_count),
-        layer_id=str(layer_id or ""),
+        key_fingerprint=_key_fingerprint(),
     )
     _notify()
 
 
 def peek() -> Optional[SingleTileSelection]:
     """The armed selection, or ``None``. Does not change anything."""
+    return _PENDING
+
+
+def _key_fingerprint() -> str:
+    from .secret_manager import get_api_key
+
+    return hashlib.sha256(get_api_key().encode("utf-8")).hexdigest()
+
+
+def current() -> Optional[SingleTileSelection]:
+    """The armed selection if it was picked under the API key in use now.
+
+    What a dialog that may run or bill must read, not :func:`peek`. A tile
+    picked under another key is released here, whatever changed the key: the
+    Save API Key dialog releases it itself, but a key can also change outside
+    it (the environment variable, another profile's settings), and a tile must
+    not carry into runs billed to another account.
+    """
+    if _PENDING is not None and _PENDING.key_fingerprint != _key_fingerprint():
+        logger.info("API key changed since the tile was picked — single-tile mode released")
+        clear()
     return _PENDING
 
 

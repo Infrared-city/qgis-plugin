@@ -59,7 +59,7 @@ def _arm(bbox=None):
     bbox = bbox or _box(TILE_EDGE_M, TILE_EDGE_M)
     sts.set_selection(
         polygon=_polygon(bbox), center_lon=CENTRE[0], center_lat=CENTRE[1],
-        bbox=bbox, building_count=42,
+        bbox=bbox,
     )
     return bbox
 
@@ -73,7 +73,6 @@ def test_arming_stores_the_box_that_was_picked():
     armed = sts.peek()
     assert sts.is_armed()
     assert armed.polygon == _polygon(bbox)
-    assert armed.building_count == 42
 
 
 def test_clearing_disarms():

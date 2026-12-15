@@ -49,22 +49,26 @@ Simulations run on 512 × 512 m tiles. You choose what to run in one of two ways
   100 tiles.
 - **Single tile** — press **Select tile** in the toolbar, then
   *Select bbox by center*, and click the map. A 512 × 512 m tile centred on your
-  click is picked and its buildings are highlighted (the buildings layer must
-  be the active layer, and a tile without buildings is refused). The run is
-  **one job**: the dialog title reads
+  click is picked and drawn on a *Selected tile (512 m)* layer, whatever layer
+  is active. The run is **one job**: the dialog title reads
   *single tile (512×512 m) · 1 tile · ~10 tokens*.
 
 Either way, the **Buildings layer** dropdown in *Run simulation* decides
-which polygon layer is extruded as buildings. It starts on the layer you
-selected on, and the note under it says how much of the run area those
-footprints cover. Every cell under a footprint comes back without a value,
-so a block or parcel layer there leaves results only on the streets.
+which layer is extruded as buildings. It lists only polygon layers with
+**"building" in their name** and **features inside the run area**, each with
+that count (*Infrared City Buildings — 663 in area*). If none qualifies, the
+list is empty, Run is disabled, and a red note says what each layer lacks;
+rename your footprint layer if its name has no "building". The note under the
+dropdown says how much of the run area the footprints cover. Every cell under
+a footprint comes back without a value, so a block or parcel layer there
+leaves results only on the streets. Downloading buildings more than once
+numbers the layers: *Infrared City Buildings*, *Infrared City Buildings 2*, …
 
-While a tile is picked, the **Select tile** button stays pressed, and
-**Download ground materials** downloads exactly that tile. The tile stays
-picked until you run a simulation, click the pressed button again, clear the
-map selection yourself, or save a different API key — then the plugin is back
-in area mode.
+While a tile is picked, the **Select tile** button stays pressed, the yellow
+box stays on the map, and every simulation and **Download ground materials**
+uses exactly that tile — run several analyses on it without picking again. It
+stays picked until you click the pressed button again or delete the
+*Selected tile (512 m)* layer; then the plugin is back in area mode.
 
 See [`infrared_city_gis/README.md`](infrared_city_gis/README.md) for the in-plugin documentation.
 

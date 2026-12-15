@@ -57,18 +57,20 @@ The plugin adds these actions (left to right):
 
 The toolbar button is a **toggle**. Pressed means a 512×512 m box is armed and
 the next run is ONE job (~10 tokens) instead of the four the area tiler would
-charge. Submitting a simulation ends the mode; a ground-material download does not.
+charge. Only the user ends the mode (the toggle, or deleting or unticking the box layer) — plus one safety exception, a changed API key; a run or a ground-material download does not.
 
-- ☐ **Pick a tile** — Select tile → click on the map. Expect the buildings in the box highlighted **and the toolbar button pressed**.
-- ☐ **Empty tile is refused** — pick a tile with no buildings. Expect a warning, nothing armed, and the button **not** pressed.
+- ☐ **Pick a tile** — Select tile → click on the map, with any layer active (a ground-material layer, a raster). Expect a dashed lemon-yellow box on a **Selected tile (512 m)** layer at the top of the panel **and the toolbar button pressed**.
+- ☐ **A second pick replaces the box** — pick again elsewhere. Expect one box layer, at the new place.
 - ☐ **Cancelling leaves it off** — press Select tile, close the dialog without picking. Expect the button released.
 - ☐ **Run Simulation reads 1 tile** — with the button pressed, expect the title **1 tile · ~10 tokens**. This is the regression to watch: it must not say 4 or 9. The run is the picked BOX, not the hull of the highlighted buildings, which extends past it.
 - ☐ **Download ground materials keeps the mode** — download with the button pressed, then reopen Run Simulation. Expect it **still** armed, so you can run on the materials you just downloaded without re-picking.
-- ☐ **A run ends the mode** — submit a simulation. Expect the highlight gone **and** the button released, together. Reopening Run Simulation is back to area mode.
-- ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the highlight cleared, and the button released.
+- ☐ **A run keeps the tile** — submit a simulation. Expect the yellow box **and** the pressed button to stay; reopening Run Simulation still reads **1 tile · ~10 tokens**, so a second analysis runs on the same tile without re-picking.
+- ☐ **Re-saving the same API key keeps the tile** — save the same key again with a tile armed. Expect the box and the pressed button to stay.
+- ☐ **Release returns to area mode** — click the pressed button. Expect a message-bar confirmation, the box layer removed, and the button released.
 - ☐ **Release does not re-open the pick dialog** — clicking a pressed button only releases.
-- ☐ **A hand-cleared selection is reconciled** — with the button pressed, clear the QGIS selection yourself, then open Run Simulation. Expect it to have dropped back to area mode rather than running an invisible tile.
-- ☐ **Saving an API key releases it** — a tile picked under one account must not carry into another.
+- ☐ **Deleting the box disarms** — with the button pressed, remove the *Selected tile (512 m)* layer from the panel. Expect the button released, and Run Simulation back in area mode.
+- ☐ **Hiding the box disarms** — untick the *Selected tile (512 m)* layer in the panel (also after dragging it into a group, or by unticking that group). Expect the layer gone, the button released, and Run Simulation back in area mode: a hidden box must not keep steering runs.
+- ☐ **A different API key releases it** — save a different (valid) key with a tile armed. Expect the box gone, the button released, and a message that the tile was cleared: a tile picked under one account must not carry into runs billed to another.
 
 ## 4. Download ground materials
 
@@ -115,9 +117,11 @@ charge. Submitting a simulation ends the mode; a ground-material download does n
 
 ### 5c2. Buildings layer
 
-- ☐ With two polygon layers (your buildings and, say, a parcel or block layer), make the **parcel** layer active, pick a tile on the **buildings** layer, open Run Simulation. Expect **Buildings layer** preselected on the buildings layer, and a note like *"N features cover 25% of the run area."*
-- ☐ Switch the dropdown to the parcel layer. Expect the note to warn that the coverage is more than buildings usually cover (above 60%). Switch back and run: the log line `collect_qgis_area_buildings: layer='…'` names the chosen layer, and the result has values on open ground between buildings, not only on the streets.
-- ☐ Area mode: select buildings on a layer, open Run Simulation. Expect that layer preselected.
+- ☐ **Only buildings layers with features here** — download buildings twice, the second time ~2 km away. Expect the layers named *Infrared City Buildings* and *Infrared City Buildings 2*. Pick a tile on the first; the dropdown lists only *Infrared City Buildings — N in area*, not the far one. A `ground-*` layer is never listed.
+- ☐ **Same name, told apart** — rename both layers to the same name and download over the same area. Expect two entries with different counts.
+- ☐ **None qualifies** — pick a tile where no layer named like buildings has features (or rename your buildings layer to `footprints`). Expect an empty dropdown, **Run disabled**, and a red note listing the three conditions and what each layer lacks (e.g. *'footprints': 663 features here, but no "building" in its name*).
+- ☐ **Block layer warning** — with a parcel or block layer named like buildings (`buildings_blocks`), choose it. Expect the note to warn that the coverage is more than buildings usually cover (above 60%). Switch back and run: the log line `collect_qgis_area_buildings: layer='…'` names the chosen layer, and the result has values on open ground between buildings, not only on the streets.
+- ☐ Area mode: select buildings on a buildings layer, open Run Simulation. Expect that layer preselected.
 
 ### 5d. Analysis-type option visibility (important)
 
@@ -186,10 +190,10 @@ On a ground-supporting analysis (e.g. UTCI), with `ground-*` layers present:
 - ☐ Each completed simulation loads a **result raster** styled for its analysis type.
 - ☐ **The layer name says what the run was** — `IC result - <analysis> · <inputs>`, e.g. `IC result - thermal-comfort-index · July, Afternoon`. Run the same analysis twice with different inputs and expect two distinguishable names. Sky-view-factors has no inputs, so it keeps the bare name.
 - ☐ **A run adds only its raster** — no extra building-outline layer appears after a single-tile or area run; the only buildings layer is the one the Download building geometry dialog created.
-- ☐ **Nothing falls off the top of the legend** — on a UTCI run, check the hottest areas (open sun, water) are coloured rather than white/transparent. The backend legend can be narrower than the data.
+- ☐ **Nothing falls off the top of the legend** — on a UTCI run, check the hottest areas (open sun, water) are coloured rather than white/transparent. Values above a manual max must take the top colour.
 - ☐ **Wind speed keeps 0-20 m/s** — run wind speed twice (single tile and area). Both legend 0-20 m/s, and faster cells take the top colour. A manual min/max set in the dialog wins.
-- ☐ **The legend follows the run, not the full scale** — a UTCI run is coloured over the backend's legend range (e.g. 21–30 °C), not the registry's full −40…46 °C scale, and each band is labelled with its own value. Set a manual min/max in the dialog and expect it to win over both.
-- ☐ **The same scenario legends the same in both modes** — run one tile, then the same ground as an area, and expect comparable colour scales.
+- ☐ **The legend follows the run, not the full scale** — a UTCI run is coloured over its own grid's range (e.g. 23.5–30.4 °C), not the registry's full −40…46 °C scale, and each band is labelled with its own value. Set a manual min/max in the dialog and expect it to win over both.
+- ☐ **The same scenario legends the same in both modes** — run one tile, then the same ground as an area, and expect comparable colour scales. With all ground materials on, the paths inside a park show in both (INF-1328: the single tile used to fold them into the park's colour).
 - ☐ Area runs merge tiles into one coherent raster (no gaps/seams beyond expected tile edges).
 - ☐ Re-running overwrites/adds results without corrupting existing layers.
 

@@ -27,6 +27,7 @@ infrared_city_gis/
 │   ├── sdk_payloads.py      # Builds the typed SDK payload from the dialog state
 │   ├── sdk_single_tile.py   # Single-tile simulation via SDK analyses.execute
 │   ├── single_tile_selection.py # The armed 512 m box; the toolbar toggle mirrors it
+│   ├── tile_box_layer.py        # Draws the armed box as the 'Selected tile (512 m)' layer
 │   ├── area_poller.py       # Long-poll job status
 │   ├── render_state.py      # Run label + render snapshot taken from the dialog (both pollers)
 │   ├── qgis_area_buildings.py   # Collect buildings from a QGIS layer selection
@@ -64,7 +65,7 @@ infrared_city_gis/
 | `services/fetch.py` | Pulls building footprints from the Infrared City buildings API (`POST /v2/buildings`, GeoJson), single request with a 512 m-tile fallback |
 | `services/sdk_runner.py` | Submits area simulations through the SDK (`client.run_area`; `area_poller` then polls `check_area_state` and merges with `merge_area_jobs`), passing buildings + trees + ground materials |
 | `services/sdk_single_tile.py` | Single-tile simulation (`analyses.execute`) with the same inputs embedded in the payload |
-| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: polygon layers in panel order, preselected from the tile pick (`SingleTileSelection.layer_id`) or the active layer, and a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
+| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count, preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks. Also a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
 | `services/ground_materials.py` | Material catalog (registry-driven, hardcoded fallback), `ground-*` layer discovery, collect + validate for simulation |
 | `services/ground_extent.py` | The three margins that decide how far past the user's selection a ground download reaches — `ground_read_margin_m()` (how far a tile reads beyond its centre), `ground_grid_overhang_m()` (how far outside the selection a tile centre can sit) and their sum `ground_context_margin_m()` — plus `fetch_polygon_with_context()` (what we ask the SDK to download) and `ground_envelope()` (what the collector may keep). The two must agree or the context is clipped before the run. Belongs in the SDK: infrared-core#1652 |
 | `services/ground_zorder.py` | `MATERIAL_Z_ORDER` and the per-material Z offsets, mirroring the platform's canonical stacking — the UTCI model raycasts downward with `multiple_hits=False`, so the highest surface wins where layers overlap |
@@ -154,27 +155,34 @@ v1.1.4).
 `services/single_tile_selection.py`: pressed means a 512 × 512 m box is armed.
 
 - **Picking** (`infrared_city_select_bbox_dialog.py`): the click is transformed
-  to WGS84 and becomes the centre of a 512 × 512 m box. The buildings inside it
-  are selected on the active polygon layer (`selectByRect`); a box with no
-  buildings is refused and nothing is armed. The module stores the **box**, not
-  the selection, because the selection's hull reaches past it (617 × 586 m
-  measured), which the area tiler would charge nine jobs for (battle-scars
-  2026-09-29).
+  to WGS84 and becomes the centre of a 512 × 512 m box. The module stores the
+  **box** (a selection's hull reaches past it, 617 × 586 m measured, which the
+  area tiler would charge nine jobs for; battle-scars 2026-09-29), and
+  `services/tile_box_layer.py` draws it on a *Selected tile (512 m)* layer at
+  the top of the panel. The pick does not read the active layer; the buildings
+  are chosen in the Run dialog, which refuses a tile no buildings layer covers.
 - **Readers**: the run dialog submits an armed box through
   `services/sdk_single_tile.py` as ONE `analyses.execute` job, with buildings,
   trees and ground materials embedded in the payload, instead of the area tiler,
   which steps every 256 m and would make four jobs of it. The Download ground
   materials dialog downloads exactly the box.
-- **Lifecycle**: submitting a run ends the mode, clearing the box and the map
-  selection together; the toggle follows through `subscribe()`. A ground
-  download does not end it. It is also released by clicking the pressed button,
-  by saving an API key (a tile must not carry into another account), and on
-  plugin unload. If the user clears the map selection by hand, the run dialog
-  drops the armed box (`_has_map_selection`) instead of running an invisible
-  tile.
-- **Legend**: both paths legend a result the same way (backend range, then the
-  grid's own, with the manual min/max over both), so a tile and the same ground
-  run as an area are comparable (battle-scars 2026-09-29).
+- **Lifecycle**: only the user ends the mode, by clicking the pressed button,
+  deleting the box layer (`layersWillBeRemoved`) or unticking it
+  (`visibilityChanged`); plugin unload clears it too. One safety exception: a
+  saved API key that differs from the previous one releases it, so a tile
+  cannot carry into runs billed to another account. The tile also records a
+  hash of the key it was picked under, and the Run and Download dialogs read it
+  through `current()`, which releases it when the key in use differs — a key
+  can change outside the plugin (env var, profile settings) too.
+  A run or a ground download does not, so several analyses run on one tile
+  without re-picking. The toggle and the box layer follow through `subscribe()`,
+  so an armed tile is never invisible (that is why it used to end at every run).
+- **Legend**: both paths legend a result over its own grid (an area run's
+  `min_legend`/`max_legend` is measured over the merged grid since SDK 1.0; a
+  single tile uses its grid's min/max, never the backend's per-job
+  recommendation), with the manual min/max over both and wind speed on its
+  fixed 0-20 m/s, so a tile and the same ground run as an area are comparable
+  (battle-scars 2026-12-15, INF-1328).
 
 Trees and ground materials are documented in
 [`vegetation-input.md`](vegetation-input.md) and

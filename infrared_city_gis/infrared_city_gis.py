@@ -43,10 +43,9 @@ from .infrared_city_save_auth import InfraredCitySaveAuthDialog
 from .infrared_city_select_bbox_dialog import InfraredCitySelectBBoxDialog
 from .infrared_city_tree_catalog_dialog import InfraredCityTreeCatalogDialog
 from .infrared_logger import logger
-from .services import single_tile_selection
+from .services import single_tile_selection, tile_box_layer
 from .services.fetch_from_registry import fetch_from_registry
 from .services.key_check import saved_key_rejected
-from .services.sdk_runner import clear_layer_selections
 from .services.secret_manager import get_api_key
 from .utils.helper import cleanup_old_logs
 
@@ -265,10 +264,10 @@ class InfraredCityGIS:
             parent=self.iface.mainWindow()
         )
 
-        # A TOGGLE. Pressed means a 512 m box is armed and the next run is a
-        # single job; the mode ends when a simulation is submitted, which
-        # releases the button and the map selection together. The button is
-        # DERIVED from services.single_tile_selection rather than tracked
+        # A TOGGLE. Pressed means a 512 m box is armed (drawn as the yellow
+        # "Selected tile (512 m)" layer) and every run is a single job on it,
+        # until the user releases the button or deletes that layer. The button
+        # is DERIVED from services.single_tile_selection rather than tracked
         # alongside it — the two drifting apart is what made an armed tile
         # invisible and let a forgotten pick shrink a later fetch.
         self.select_tile_action = self.add_action(
@@ -279,6 +278,7 @@ class InfraredCityGIS:
             checkable=True,
         )
         single_tile_selection.subscribe(self._sync_single_tile_action)
+        single_tile_selection.subscribe(tile_box_layer.sync)
         self._sync_single_tile_action()
 
         # See _finalize_arrow_s3: pyarrow's own atexit hook never runs under
@@ -411,6 +411,7 @@ class InfraredCityGIS:
 
         # Module-level state outlives the plugin object on a reload.
         single_tile_selection.clear()
+        tile_box_layer.unwatch()
 
         # The Arrow S3 hook is deliberately LEFT CONNECTED. It used to be
         # disconnected here so that a plugin reload could not connect twice —
@@ -467,13 +468,12 @@ class InfraredCityGIS:
     def select_bbox(self):
         """Arm single-tile mode by picking a 512 m tile, or release it.
 
-        Pressed, the next run is ONE job on that box. Releasing it, or
-        submitting a simulation, returns to area mode driven by the QGIS
-        feature selection.
+        Pressed, every run is ONE job on that box. Releasing it (or deleting
+        or unticking the box layer, or saving a different API key) returns to
+        area mode driven by the QGIS feature selection; nothing else does.
         """
         if single_tile_selection.is_armed():
             single_tile_selection.clear()
-            clear_layer_selections()
             logger.info("Single-tile mode released")
             self.iface.messageBar().pushMessage(
                 "InfraredCity",
@@ -532,6 +532,7 @@ class InfraredCityGIS:
 
     def save_api_key(self):
         """Open the API key save dialog."""
+        previous_key = get_api_key()
         self.dlg = InfraredCitySaveAuthDialog(
             self.iface.mainWindow(),
             saved_key_rejected=self._saved_key_rejected,
@@ -547,9 +548,17 @@ class InfraredCityGIS:
             # server AND saved — unlock the rest of the toolbar.
             self._saved_key_rejected = False
             self._set_authed_actions_enabled(True)
-            # A tile picked against the previous account's data must not carry
-            # into a new one.
-            single_tile_selection.clear()
+            # A changed key is a changed account: a tile armed before must not
+            # carry into runs billed to the new one. The one exception to "only
+            # the user ends single-tile mode". Re-saving the same key keeps it.
+            if get_api_key() != previous_key and single_tile_selection.is_armed():
+                single_tile_selection.clear()
+                logger.info("API key changed — single-tile mode released")
+                self.iface.messageBar().pushInfo(
+                    "Infrared City",
+                    "The API key changed, so the selected tile was cleared. "
+                    "Select it again to run on it.",
+                )
             logger.info("API key save dialog closed successfully (verified)")
         else:
             logger.info("API key save dialog cancelled")
