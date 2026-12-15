@@ -101,11 +101,15 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
         return candidates, rejected
     unnamed: List[str] = []
     for layer in polygon_layers():
-        name = layer.name().lower()
+        name = layer.name().strip().lower()
         # A ground-* layer is a surface, never a building, whatever follows
         # the prefix (an old fetch made "ground-building"): extruded, it would
-        # turn flat ground polygons into blocks.
-        named = _NAME_HINT in name and not name.startswith(GROUND_LAYER_PREFIX)
+        # turn flat ground polygons into blocks. Skipped outright, so the
+        # "no buildings layer" note does not suggest renaming it either.
+        # strip() as the ground-layer reader does, so " ground-x" counts too.
+        if name.startswith(GROUND_LAYER_PREFIX):
+            continue
+        named = _NAME_HINT in name
         count = features_in_area(layer, polygon)
         if named and count:
             candidates.append((layer, count))
@@ -117,7 +121,7 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
     for layer in QgsProject.instance().mapLayers().values():
         if not isinstance(layer, QgsVectorLayer) or _NAME_HINT not in layer.name().lower():
             continue
-        if layer.name().lower().startswith(GROUND_LAYER_PREFIX):
+        if layer.name().strip().lower().startswith(GROUND_LAYER_PREFIX):
             continue
         if layer.geometryType() != QgsWkbTypes.PolygonGeometry:
             rejected.append(f"'{layer.name()}': not a polygon layer")

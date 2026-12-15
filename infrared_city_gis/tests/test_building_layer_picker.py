@@ -191,9 +191,16 @@ def test_a_ground_layer_is_never_a_candidate(project):
     from infrared_city_gis.services.building_layer_picker import building_candidates
 
     project.addMapLayer(_layer("ground-building", [INSIDE, INSIDE, INSIDE]))
+    project.addMapLayer(_layer(" ground-building", [INSIDE, INSIDE, INSIDE]))
     real = _layer("Infrared City Buildings", [INSIDE])
     project.addMapLayer(real)
 
     candidates, rejected = building_candidates(_run_area())
     assert [layer.id() for layer, _ in candidates] == [real.id()]
+    assert not any("ground-building" in r for r in rejected)
+
+    # With no real buildings layer, the note must not tell the user to rename it.
+    project.removeMapLayer(real.id())
+    candidates, rejected = building_candidates(_run_area())
+    assert candidates == []
     assert not any("ground-building" in r for r in rejected)
