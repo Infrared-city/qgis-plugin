@@ -264,10 +264,10 @@ class InfraredCityGIS:
             parent=self.iface.mainWindow()
         )
 
-        # A TOGGLE. Pressed means a 512 m box is armed and the next run is a
-        # single job; the mode ends when a simulation is submitted, which
-        # releases the button and the map selection together. The button is
-        # DERIVED from services.single_tile_selection rather than tracked
+        # A TOGGLE. Pressed means a 512 m box is armed (drawn as the yellow
+        # "Selected tile (512 m)" layer) and every run is a single job on it,
+        # until the user releases the button or deletes that layer. The button
+        # is DERIVED from services.single_tile_selection rather than tracked
         # alongside it — the two drifting apart is what made an armed tile
         # invisible and let a forgotten pick shrink a later fetch.
         self.select_tile_action = self.add_action(
@@ -468,9 +468,9 @@ class InfraredCityGIS:
     def select_bbox(self):
         """Arm single-tile mode by picking a 512 m tile, or release it.
 
-        Pressed, the next run is ONE job on that box. Releasing it, or
-        submitting a simulation, returns to area mode driven by the QGIS
-        feature selection.
+        Pressed, every run is ONE job on that box. Releasing it (or deleting
+        the box layer) returns to area mode driven by the QGIS feature
+        selection; nothing else does.
         """
         if single_tile_selection.is_armed():
             single_tile_selection.clear()
@@ -547,9 +547,6 @@ class InfraredCityGIS:
             # server AND saved — unlock the rest of the toolbar.
             self._saved_key_rejected = False
             self._set_authed_actions_enabled(True)
-            # A tile picked against the previous account's data must not carry
-            # into a new one.
-            single_tile_selection.clear()
             logger.info("API key save dialog closed successfully (verified)")
         else:
             logger.info("API key save dialog cancelled")

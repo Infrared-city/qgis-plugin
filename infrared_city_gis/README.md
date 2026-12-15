@@ -67,11 +67,11 @@ a footprint comes back without a value, so a block or parcel layer there
 leaves results only on the streets. Downloading buildings more than once
 numbers the layers: *Infrared City Buildings*, *Infrared City Buildings 2*, …
 
-While a tile is picked, the **Select tile** button stays pressed, and
-**Download ground materials** downloads exactly that tile. The tile stays
-picked until you run a simulation, click the pressed button again, delete the
-*Selected tile (512 m)* layer, or save a different API key — then the plugin is back
-in area mode.
+While a tile is picked, the **Select tile** button stays pressed, the yellow
+box stays on the map, and every simulation and **Download ground materials**
+uses exactly that tile — run several analyses on it without picking again. It
+stays picked until you click the pressed button again or delete the
+*Selected tile (512 m)* layer; then the plugin is back in area mode.
 
 ## Contact
 

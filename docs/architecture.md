@@ -166,11 +166,11 @@ v1.1.4).
   trees and ground materials embedded in the payload, instead of the area tiler,
   which steps every 256 m and would make four jobs of it. The Download ground
   materials dialog downloads exactly the box.
-- **Lifecycle**: submitting a run ends the mode; the toggle and the box layer
-  follow through `subscribe()`. A ground download does not end it. It is also
-  released by clicking the pressed button, by saving an API key (a tile must not
-  carry into another account), on plugin unload, and when the user deletes the
-  box layer (`layersWillBeRemoved`), so no armed tile is ever invisible.
+- **Lifecycle**: only the user ends the mode, by clicking the pressed button or
+  deleting the box layer (`layersWillBeRemoved`); plugin unload clears it too.
+  A run or a ground download does not, so several analyses run on one tile
+  without re-picking. The toggle and the box layer follow through `subscribe()`,
+  so an armed tile is never invisible (that is why it used to end at every run).
 - **Legend**: both paths legend a result the same way (backend range, then the
   grid's own, with the manual min/max over both), so a tile and the same ground
   run as an area are comparable (battle-scars 2026-09-29).

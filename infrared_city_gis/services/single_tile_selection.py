@@ -14,12 +14,12 @@ charges nine jobs for. The box is what lives here, and it is what the map shows:
 :mod:`tile_box_layer` draws it on a layer of its own. The pick no longer depends
 on the active layer at all; the buildings are chosen in the Run dialog.
 
-**The mode ends when a simulation is submitted**, and the box layer goes with
-it. That pairing is the point: an armed tile nothing on the map shows is how a
-forgotten pick silently shrank a later ground-material fetch. Deleting the box
-layer by hand disarms too. A fetch does NOT end it — a fetch is preparation for
-a run on the same tile, and ending it there would make the user re-pick to use
-what they just fetched.
+**Only the user ends the mode**: by releasing the toolbar toggle or deleting the
+box layer (plugin unload clears it too). A run or a fetch does not, so several
+analyses can run on one tile without re-picking. It used to end at every run,
+because an armed tile nothing on the map showed is how a forgotten pick
+silently shrank a later ground-material fetch; the yellow box layer and the
+pressed toggle now show it the whole time (INF-1323).
 
 Anything that changes the armed state notifies :func:`subscribe` listeners, so
 the toolbar toggle stays in step without every caller having to know it exists.

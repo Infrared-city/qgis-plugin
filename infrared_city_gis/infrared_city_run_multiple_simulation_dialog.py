@@ -920,13 +920,10 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
                 # the input or retry — never close it as if a run started.
                 return
 
-            # Submitting ENDS single-tile mode: the armed box and the map
-            # highlight go together, and the toolbar toggle follows through
-            # subscribe(). Clearing one without the other is what left an armed
-            # tile invisible. A fetch does not end it — only a run does.
-            if self.is_single_tile:
-                single_tile_selection.clear()
-
+            # A run does NOT end single-tile mode: the yellow box on the map
+            # and the pressed toggle show it is still armed, so the next run
+            # (another analysis on the same tile) needs no re-pick. Only the
+            # user turns it off (INF-1323).
             super().accept()
 
         except InfraredAPIError as e:
