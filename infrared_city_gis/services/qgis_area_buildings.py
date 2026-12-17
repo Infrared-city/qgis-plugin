@@ -48,7 +48,7 @@ from .geojson2dotbim import create_building_extrusion, triangulate_volume
 # Heights below this threshold (m) produce a degenerate flat mesh that the
 # wind/solar API treats as no obstacle — surface them as a separate counter
 # so users notice 0-height features that the resolver returned literally.
-_MIN_USABLE_HEIGHT_M = 0.5
+MIN_USABLE_HEIGHT_M = _MIN_USABLE_HEIGHT_M = 0.5  # public for the Run dialog's height note
 
 # How many sample feature IDs to log per skip reason (DEBUG).
 _LOG_SAMPLE_LIMIT = 5

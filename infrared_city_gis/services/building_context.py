@@ -34,6 +34,9 @@ from .qgis_area_buildings import (
     _polygon_meter_bbox,
 )
 
+#: How far past the context the provider filter reads, in metres (see below).
+FILTER_REACH_M = 250.0
+
 
 def context_filter(
     layer: QgsVectorLayer, polygon: dict, margin_m: float = DEFAULT_CONTEXT_MARGIN_M,
@@ -51,8 +54,15 @@ def context_filter(
     to_meters, to_lonlat = make_xy_converters(polygon)
     bbox = _polygon_meter_bbox(polygon, margin_m)
 
-    lon0, lat0 = to_lonlat(bbox[0], bbox[1])
-    lon1, lat1 = to_lonlat(bbox[2], bbox[3])
+    # The provider filter only narrows the read; sent() decides. It reaches
+    # FILTER_REACH_M further, because the collector compares bounding boxes in
+    # the run's frame: a long diagonal footprint just past a corner of *bbox*
+    # is kept there, while in a rotated layer CRS its own bbox can miss the
+    # transformed rectangle's (review of #81). A footprint would have to be
+    # far longer than FILTER_REACH_M to slip past.
+    reach = FILTER_REACH_M
+    lon0, lat0 = to_lonlat(bbox[0] - reach, bbox[1] - reach)
+    lon1, lat1 = to_lonlat(bbox[2] + reach, bbox[3] + reach)
     rect = QgsRectangle(lon0, lat0, lon1, lat1)
     if to_wgs84 is not None:
         to_layer = QgsCoordinateTransform(wgs84, crs, QgsProject.instance())

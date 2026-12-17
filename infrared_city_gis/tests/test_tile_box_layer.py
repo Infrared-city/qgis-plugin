@@ -250,3 +250,13 @@ def test_run_refuses_when_the_key_changed_while_the_dialog_was_open(monkeypatch)
 
     assert warned == ["API Key Changed"]
     assert reached == []   # refused before collecting any input
+
+
+def test_the_box_cannot_be_edited(box):
+    """A run uses the stored polygon, so an outline moved on the map would show
+    a tile the run does not use (review of #81)."""
+    sts, tile_box_layer = box
+    _arm(sts)
+    layer = tile_box_layer.box_layer()
+    assert layer.readOnly()
+    assert not layer.startEditing()
