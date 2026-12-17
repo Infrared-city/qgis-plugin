@@ -269,7 +269,7 @@ def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -
     One guessed height already makes the result inexact, so there is no
     threshold (decided 2026-12-17). Empty when every height is read from data.
     The text tells apart a layer with no height field from one whose field is
-    there but empty or not a number, and names what to fill (INF-1365).
+    there but empty, zero or not a number, and names what to fill (INF-1365).
     """
     if layer is None or polygon is None:
         return ""
@@ -279,13 +279,16 @@ def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -
     count, estimated, fields = measured
     guess = "estimated from the building type, or 6 m"
     if fields:
+        # Fill THAT field: the resolver takes the first height field that has
+        # a number, so a 0 in "height" would hide a new building_height.
         quoted = " or ".join(f'"{name}"' for name in fields)
         which = "it" if len(fields) == 1 else "one of them"
+        floors = any("level" in name.lower() for name in fields)
+        tail = " (a levels field takes floors)." if floors else "."
         note = (
             f"Heights: {estimated} of {count} buildings have no usable value in "
-            f"{quoted} (empty or not a number), so their height is {guess}. "
-            f"For exact results, fill {which}, or copy the heights in metres "
-            "into a numeric field named building_height."
+            f"{quoted} (empty, zero or not a number), so their height is {guess}. "
+            f"For exact results, fill {which} with the height in metres{tail}"
         )
     else:
         note = (

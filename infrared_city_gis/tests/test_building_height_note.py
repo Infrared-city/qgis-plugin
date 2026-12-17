@@ -85,8 +85,17 @@ def test_one_guessed_height_is_enough_for_a_warning(project):
                    [{"height": "12"}, {"height": "12"}, {"height": "", "building": "house"}])
     note = describe_heights(layer, AREA)
     assert "1 of 3 buildings" in note
-    assert '"height"' in note and "empty or not a number" in note
-    assert "building_height" in note
+    assert '"height"' in note and "not a number" in note
+    assert "fill it" in note
+    assert "building_height" not in note, "a new field would not help: fill the one that is there"
+
+
+def test_a_zero_height_counts_as_missing(project):
+    from infrared_city_gis.services.building_layer_picker import describe_heights
+
+    layer = _layer(["height:double"], [{"height": 0.0}, {"height": 8.0}])
+    note = describe_heights(layer, AREA)
+    assert "1 of 2 buildings" in note and "zero" in note
 
 
 def test_a_value_that_is_not_a_number_counts_as_missing(project):
@@ -117,7 +126,9 @@ def test_several_height_fields_are_all_named(project):
 def test_buildings_outside_the_run_area_are_not_counted(project):
     from infrared_city_gis.services.building_layer_picker import describe_heights
 
-    layer = _layer(["height:double"], [{"height": 9.0}])
+    # An estimated building: if the area filter broke, it would be counted.
+    layer = _layer(["building:string"], [{"building": "house"}])
+    assert describe_heights(layer, AREA) != "", "inside the area it is counted"
     far = {"type": "Polygon", "coordinates": [[
         [LON + 1, LAT], [LON + 1 + D, LAT], [LON + 1 + D, LAT + D], [LON + 1, LAT + D], [LON + 1, LAT],
     ]]}
