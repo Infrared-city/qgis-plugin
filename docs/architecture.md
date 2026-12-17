@@ -26,6 +26,7 @@ infrared_city_gis/
 │   ├── sdk_runner.py        # Area simulation via SDK run_area (+ area_poller, merge_area_jobs)
 │   ├── sdk_payloads.py      # Builds the typed SDK payload from the dialog state
 │   ├── sdk_single_tile.py   # Single-tile simulation via SDK analyses.execute
+│   ├── single_tile_submit.py # Submits a tile run only while its tile is still armed
 │   ├── single_tile_selection.py # The armed 512 m box; the toolbar toggle mirrors it
 │   ├── tile_box_layer.py        # Draws the armed box as the read-only 'Selected tile (512 m)' layer
 │   ├── area_poller.py       # Long-poll job status

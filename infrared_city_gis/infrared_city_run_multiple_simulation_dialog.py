@@ -64,8 +64,8 @@ from .services.ground_materials import (
 )
 from .services.qgis_area_buildings import collect_qgis_area_buildings
 from .services.sdk_runner import run_sdk_area_async
-from .services.sdk_single_tile import run_sdk_single_tile_async
 from .services.secret_manager import get_api_key
+from .services.single_tile_submit import submit_single_tile
 from .services.tree_layer_picker import (
     has_tree_support,
     populate_tree_layer_dropdown,
@@ -228,7 +228,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.reject()
             return
 
-        _armed = single_tile_selection.current()
+        self._armed = _armed = armed_at_open  # ONE snapshot (review of #84); re-checked at submit
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             # The stored BOX, not the hull of the buildings it selected: whole
@@ -925,7 +925,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             # Single-tile mode submits ONE job via analyses.execute (≈10
             # tokens); area mode fans the polygon out across the tiler.
             if self.is_single_tile:
-                poller = run_sdk_single_tile_async(self, self.polygon, area)
+                poller = submit_single_tile(self, self.polygon, area, self._armed)
             else:
                 poller = run_sdk_area_async(self, self.polygon, area)
             if poller is None:

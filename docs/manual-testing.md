@@ -71,6 +71,7 @@ charge. Only the user ends the mode (the toggle, or deleting or unticking the bo
 - ☐ **Deleting the box disarms** — with the button pressed, remove the *Selected tile (512 m)* layer from the panel. Expect the button released, and Run Simulation back in area mode.
 - ☐ **Hiding the box disarms** — untick the *Selected tile (512 m)* layer in the panel (also after dragging it into a group, or by unticking that group). Expect the layer gone, the button released, and Run Simulation back in area mode: a hidden box must not keep steering runs.
 - ☐ **The box cannot be edited** — select the *Selected tile (512 m)* layer and try Toggle Editing. Expect it to refuse (read-only layer): the run uses the stored tile, so the outline must not move.
+- ☐ **Released while Run is open** — not testable by hand: the Run dialog is modal, so the Layers panel cannot be used while it is open. `tests/test_single_tile_submit.py` covers it (box removed, hidden, or hidden and shown again during preparation, a re-pick, Cancel): no job is submitted. By hand, check only that a normal tile run still submits.
 - ☐ **A different API key releases it** — save a different (valid) key with a tile armed. Expect the box gone, the button released, and a message that the tile was cleared: a tile picked under one account must not carry into runs billed to another.
 
 ## 4. Download ground materials
