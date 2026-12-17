@@ -204,3 +204,71 @@ def test_a_ground_layer_is_never_a_candidate(project):
     candidates, rejected = building_candidates(_run_area())
     assert candidates == []
     assert not any("ground-building" in r for r in rejected)
+
+
+def test_same_name_and_count_still_differ_in_the_dropdown(project):
+    """Two versions of one layer, same name and same count, with different
+    heights: the entries must not look alike, since the pick changes a paid
+    result (review of #81)."""
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+    )
+
+    a = _layer("Infrared City Buildings", [INSIDE])
+    b = _layer("Infrared City Buildings", [INSIDE])
+    project.addMapLayers([a, b])
+
+    combo = QComboBox()
+    populate_building_layer_dropdown(combo, _run_area())
+    labels = [combo.itemText(i) for i in range(combo.count())]
+    assert len(set(labels)) == 2, labels
+    assert all(label.startswith("Infrared City Buildings — 1 in area · temporary layer")
+               for label in labels)
+
+
+def test_same_labels_are_told_apart_by_file_name(qgis_app):
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    class _Stub:
+        def __init__(self, source):
+            self._source = source
+
+        def name(self):
+            return "buildings"
+
+        def providerType(self):
+            return "ogr"
+
+        def source(self):
+            return self._source
+
+    labels = candidate_labels([(_Stub("C:/data/lidar.gpkg|layername=b"), 5),
+                               (_Stub("C:/data/osm.gpkg|layername=b"), 5),
+                               (_Stub("C:/data/x.gpkg"), 7)])
+    assert labels == ["buildings — 5 in area · lidar.gpkg",
+                      "buildings — 5 in area · osm.gpkg",
+                      "buildings — 7 in area"]
+
+
+def test_layers_without_the_name_are_not_counted_when_one_qualifies(project, monkeypatch):
+    """A slow remote polygon layer that can never be the buildings must not be
+    queried on the UI thread while a named layer qualifies (review of #81)."""
+    from infrared_city_gis.services import building_layer_picker as picker
+
+    project.addMapLayers([_layer("Infrared City Buildings", [INSIDE]), _layer("parcels", [INSIDE])])
+    counted = []
+    real = picker.features_in_area
+    monkeypatch.setattr(picker, "features_in_area",
+                        lambda layer, polygon: counted.append(layer.name()) or real(layer, polygon))
+
+    candidates, _ = picker.building_candidates(_run_area())
+    assert [layer.name() for layer, _ in candidates] == ["Infrared City Buildings"]
+    assert counted == ["Infrared City Buildings"]
+
+    project.removeMapLayers([layer.id() for layer, _ in candidates])
+    counted.clear()
+    _, rejected = picker.building_candidates(_run_area())
+    assert counted == ["parcels"], "with no candidate, the others are counted to explain why"
+    assert any("'parcels': 1 feature here" in r for r in rejected)

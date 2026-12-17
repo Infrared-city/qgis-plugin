@@ -10,14 +10,15 @@ everything else inside the blocks were blank, with or without ground materials.
 
 So the layer is now chosen in the dialog, and only from layers that can be the
 buildings of THIS run: polygon layers with "building" in their name and
-features inside the run area. Each entry shows that count, so two layers with
-the same name (two fetches) are told apart. When none qualifies, the dropdown
+features inside the run area. Each entry shows that count, and where two
+entries would still read the same, the layer's source, so they are told apart. When none qualifies, the dropdown
 is empty and the dialog says what each layer lacks. The dialog also says how
 much of the run area the chosen layer covers.
 """
 
 from __future__ import annotations
 
+import os
 from typing import List, Optional, Tuple
 
 from qgis.core import (
@@ -34,6 +35,7 @@ from qgis.core import (
 
 from ..infrared_logger import logger
 from . import tile_box_layer
+from .building_context import context_filter
 from .feature_height import (
     ESTIMATED_SOURCES,
     height_field_names,
@@ -48,6 +50,10 @@ from .ground_materials import GROUND_LAYER_PREFIX
 HIGH_COVERAGE = 0.6
 
 _NAME_HINT = "building"
+
+#: Said after the building count of the height note: the count is not only the
+#: run area, and the user would otherwise look for them inside it.
+_NEAR = " in or within 100 m of the run area"
 
 
 def polygon_layers() -> List[QgsVectorLayer]:
@@ -105,7 +111,7 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
     rejected: List[str] = []
     if polygon is None:
         return candidates, rejected
-    unnamed: List[str] = []
+    unnamed: List[QgsVectorLayer] = []
     for layer in polygon_layers():
         name = layer.name().strip().lower()
         # A ground-* layer is a surface, never a building, whatever follows
@@ -115,15 +121,16 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
         # strip() as the ground-layer reader does, so " ground-x" counts too.
         if name.startswith(GROUND_LAYER_PREFIX):
             continue
-        named = _NAME_HINT in name
+        if _NAME_HINT not in name:
+            # Counted only if nothing qualifies, below: a slow remote layer
+            # that can never be the buildings must not hold up the dialog.
+            unnamed.append(layer)
+            continue
         count = features_in_area(layer, polygon)
-        if named and count:
+        if count:
             candidates.append((layer, count))
-        elif named:
+        else:
             rejected.append(f"'{layer.name()}': no features in this area")
-        elif count:
-            unnamed.append(f"'{layer.name()}': {count} feature{'s' if count != 1 else ''} here, but no "
-                           f'"{_NAME_HINT}" in its name')
     for layer in QgsProject.instance().mapLayers().values():
         if not isinstance(layer, QgsVectorLayer) or _NAME_HINT not in layer.name().lower():
             continue
@@ -132,8 +139,36 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
         if layer.geometryType() != QgsWkbTypes.PolygonGeometry:
             rejected.append(f"'{layer.name()}': not a polygon layer")
     if not candidates:
-        rejected.extend(unnamed)
+        for layer in unnamed:
+            count = features_in_area(layer, polygon)
+            if count:
+                rejected.append(f"'{layer.name()}': {count} feature{'s' if count != 1 else ''} here, "
+                                f'but no "{_NAME_HINT}" in its name')
     return candidates, rejected
+
+
+def _source_hint(layer: QgsVectorLayer) -> str:
+    """A short word on where *layer* comes from: its file name, or that it is
+    a temporary layer."""
+    if layer.providerType() == "memory":
+        return "temporary layer"
+    path = layer.source().split("|")[0]
+    return os.path.basename(path.rstrip("/\\")) or layer.providerType()
+
+
+def candidate_labels(candidates: List[Tuple[QgsVectorLayer, int]]) -> List[str]:
+    """The dropdown text per candidate: name and in-area count, and where two
+    would read the same, the source, then the position, so no two entries look
+    alike (review of #81: two versions of one layer, same name and count)."""
+    plain = [f"{layer.name()} — {count} in area" for layer, count in candidates]
+    labels = [f"{label} · {_source_hint(layer)}" if plain.count(label) > 1 else label
+              for (layer, _count), label in zip(candidates, plain)]
+    seen: dict = {}
+    for i, label in enumerate(labels):
+        if labels.count(label) > 1:
+            seen[label] = seen.get(label, 0) + 1
+            labels[i] = f"{label} ({seen[label]})"
+    return labels
 
 
 def default_building_layer(
@@ -156,8 +191,8 @@ def populate_building_layer_dropdown(
     """
     combo.clear()
     candidates, rejected = building_candidates(polygon)
-    for layer, count in candidates:
-        combo.addItem(f"{layer.name()} — {count} in area", layer)
+    for (layer, _count), label in zip(candidates, candidate_labels(candidates)):
+        combo.addItem(label, layer)
     chosen = default_building_layer(candidates, preferred)
     if chosen is not None:
         combo.setCurrentIndex([layer for layer, _ in candidates].index(chosen))
@@ -237,21 +272,24 @@ def describe_coverage(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) 
 
 
 def estimated_heights(layer: QgsVectorLayer, polygon: dict):
-    """``(buildings, estimated, height_fields)`` for *layer* inside the WGS84
-    *polygon*, resolved exactly as the run resolves them.
+    """``(buildings, estimated, height_fields)`` for the features of *layer*
+    that a run over the WGS84 *polygon* sends, resolved as the run resolves them.
 
-    *estimated* counts buildings whose height is a guess (building type, or the
-    6 m default); *height_fields* names the layer's fields that could have held
-    a height. Returns ``None`` when it cannot be measured.
+    That is the area plus the collector's 100 m context, not the area alone: a
+    building just past the edge is extruded too, and its guessed height changes
+    the result as well (review of #81). *estimated* counts buildings whose
+    height is a guess (building type, or the 6 m default); *height_fields*
+    names the layer's fields that could have held a height. Returns ``None``
+    when it cannot be measured.
     """
     try:
-        area_geom = _area_in_layer_crs(layer, polygon)
+        rect, sent = context_filter(layer, polygon)
         names = [f.name() for f in layer.fields()]
-        request = QgsFeatureRequest().setFilterRect(area_geom.boundingBox())
+        request = QgsFeatureRequest().setFilterRect(rect)
         count = estimated = 0
         for feat in layer.getFeatures(request):
             geom = feat.geometry()
-            if geom is None or geom.isEmpty() or not geom.intersects(area_geom):
+            if geom is None or geom.isEmpty() or not sent(geom):
                 continue
             count += 1
             _h, source = resolve_feature_height_with_source(
@@ -265,7 +303,7 @@ def estimated_heights(layer: QgsVectorLayer, polygon: dict):
 
 
 def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -> str:
-    """A warning when ANY building in the run area has an estimated height.
+    """A warning when ANY building the run sends has an estimated height.
 
     One guessed height already makes the result inexact, so there is no
     threshold (decided 2026-12-17). Empty when every height is read from data.
@@ -286,13 +324,13 @@ def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -
         first = fields[0]
         unit = "the number of floors" if is_levels_field(first) else "the height in metres"
         note = (
-            f"Heights: {estimated} of {count} buildings have no usable value in "
+            f"Heights: {estimated} of {count} buildings{_NEAR} have no usable value in "
             f"{quoted} (empty, zero or not a number), so their height is {guess}. "
             f'For exact results, fill "{first}" with {unit}.'
         )
     else:
         note = (
-            f"Heights: {estimated} of {count} buildings are {guess}: the layer "
+            f"Heights: {estimated} of {count} buildings{_NEAR} are {guess}: the layer "
             "has no height or levels field. For exact results, add a numeric "
             "field named height or building_height (metres), or "
             "building:levels (floors)."

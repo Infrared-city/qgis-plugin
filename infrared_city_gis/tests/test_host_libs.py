@@ -174,3 +174,39 @@ def test_floors_are_not_below_the_sdk_own():
         assert host_libs.meets_floor(ours[name], floor), (
             f"host_libs accepts {name} {ours[name]}, the SDK needs >= {floor}"
         )
+
+
+def _ext(name):
+    from importlib.machinery import EXTENSION_SUFFIXES
+    return name + EXTENSION_SUFFIXES[0]
+
+
+def test_a_host_copy_without_its_compiled_modules_is_never_imported(two_copies, monkeypatch):
+    """A pyarrow without _dataset must be refused from disk, before its native
+    library loads next to the pinned copy's (review of #81)."""
+    host, deps = two_copies
+    _package(host, "2.5")
+    (host / PKG / "__init__.py").write_text("raise AssertionError('imported')\n", encoding="utf-8")
+    (host / PKG / _ext("_compute")).write_bytes(b"")
+    monkeypatch.setattr(host_libs, "NATIVE_MODULES", {PKG: ("_dataset", "_compute")})
+
+    assert host_libs.adopt_host_libs(str(deps)) == []
+    assert PKG not in sys.modules
+    assert PKG in host_libs._REJECTED
+    assert _import_after_deps_go_first(deps) == "9.0"
+
+
+def test_a_host_copy_with_its_compiled_modules_is_probed(two_copies, monkeypatch):
+    host, deps = two_copies
+    _package(host, "2.5")
+    for mod in ("_dataset", "_compute"):
+        (host / PKG / _ext(mod)).write_bytes(b"")
+    monkeypatch.setattr(host_libs, "NATIVE_MODULES", {PKG: ("_dataset", "_compute")})
+
+    assert host_libs.adopt_host_libs(str(deps)) == [f"{PKG} 2.5"]
+
+
+def test_the_qgis_pyarrow_has_its_compiled_modules(qgis_app):
+    """The real host copy passes the disk check, or INF-1312 would be back."""
+    pytest.importorskip("pyarrow")
+    assert host_libs._native_missing("pyarrow") == []
