@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/Infrared-city/qgis-plugin/compare/v1.2.0...v1.2.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* buildings drawn clockwise are no longer sent inside out, and the Run dialog warns when building heights are estimated ([#81](https://github.com/Infrared-city/qgis-plugin/issues/81)) ([8769bd7](https://github.com/Infrared-city/qgis-plugin/commit/8769bd782941a213ca3f63c0c6a15625542a05d2))
+* ground materials on a fresh Windows install, the buildings layer chosen in the Run dialog, single-tile legend ([#75](https://github.com/Infrared-city/qgis-plugin/issues/75)) ([a26a4e6](https://github.com/Infrared-city/qgis-plugin/commit/a26a4e60358dfe8c9ef3e3f1beb0aa4c8fd0c910))
+
 ## [1.2.0](https://github.com/Infrared-city/qgis-plugin/compare/v1.1.4...v1.2.0) (2026-11-12)
 
 
