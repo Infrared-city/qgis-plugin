@@ -34,6 +34,11 @@ from qgis.core import (
 
 from ..infrared_logger import logger
 from . import tile_box_layer
+from .feature_height import (
+    ESTIMATED_SOURCES,
+    height_field_names,
+    resolve_feature_height_with_source,
+)
 from .ground_materials import GROUND_LAYER_PREFIX
 
 #: Above this share of the run area under footprints, the dialog warns. Dense
@@ -227,4 +232,69 @@ def describe_coverage(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) 
             "building footprints, not blocks or parcels."
         )
     logger.info("Buildings layer %r: %s", layer.name(), note)
+    return note
+
+
+def estimated_heights(layer: QgsVectorLayer, polygon: dict):
+    """``(buildings, estimated, height_fields)`` for *layer* inside the WGS84
+    *polygon*, resolved exactly as the run resolves them.
+
+    *estimated* counts buildings whose height is a guess (building type, or the
+    6 m default); *height_fields* names the layer's fields that could have held
+    a height. Returns ``None`` when it cannot be measured.
+    """
+    try:
+        area_geom = _area_in_layer_crs(layer, polygon)
+        names = [f.name() for f in layer.fields()]
+        request = QgsFeatureRequest().setFilterRect(area_geom.boundingBox())
+        count = estimated = 0
+        for feat in layer.getFeatures(request):
+            geom = feat.geometry()
+            if geom is None or geom.isEmpty() or not geom.intersects(area_geom):
+                continue
+            count += 1
+            _h, source = resolve_feature_height_with_source(
+                feat, names, geom=geom, permissive=True)
+            if source in ESTIMATED_SOURCES:
+                estimated += 1
+        return count, estimated, height_field_names(names)
+    except Exception as e:  # noqa: BLE001 - a hint, never a reason to fail
+        logger.warning("Height check of %r failed: %s", layer.name(), e)
+        return None
+
+
+def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -> str:
+    """A warning when ANY building in the run area has an estimated height.
+
+    One guessed height already makes the result inexact, so there is no
+    threshold (decided 2026-12-17). Empty when every height is read from data.
+    The text tells apart a layer with no height field from one whose field is
+    there but empty, zero or not a number, and names what to fill (INF-1365).
+    """
+    if layer is None or polygon is None:
+        return ""
+    measured = estimated_heights(layer, polygon)
+    if measured is None or measured[1] == 0:
+        return ""
+    count, estimated, fields = measured
+    guess = "estimated from the building type, or 6 m"
+    if fields:
+        # Fill THAT field: the resolver takes the first height field that has
+        # a number, so a 0 in "height" would hide a new building_height.
+        quoted = " or ".join(f'"{name}"' for name in fields)
+        which = "it" if len(fields) == 1 else "one of them"
+        floors = any("level" in name.lower() for name in fields)
+        tail = " (a levels field takes floors)." if floors else "."
+        note = (
+            f"Heights: {estimated} of {count} buildings have no usable value in "
+            f"{quoted} (empty, zero or not a number), so their height is {guess}. "
+            f"For exact results, fill {which} with the height in metres{tail}"
+        )
+    else:
+        note = (
+            f"Heights: {estimated} of {count} buildings are {guess}: the layer "
+            "has no height field. For exact results, add a numeric field named "
+            "height or building_height (metres), or building:levels (floors)."
+        )
+    logger.warning("Buildings layer %r: %s", layer.name(), note)
     return note

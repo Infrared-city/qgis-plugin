@@ -235,6 +235,18 @@ SOURCE_GENERIC_DEFAULT = "generic_default"
 SOURCE_OVERRIDE = "override"
 SOURCE_MISSING = "missing"
 
+#: Tiers that guess a height instead of reading one. A run with any of them is
+#: not exact, so the Run dialog warns (INF-1365).
+ESTIMATED_SOURCES = (SOURCE_BUILDING_TYPE, SOURCE_GENERIC_DEFAULT)
+
+
+def height_field_names(fields) -> list:
+    """The names, as the layer spells them, of *fields* the resolver reads a
+    height from: a height, a top elevation or a level count. Base-elevation
+    fields are left out; on their own they give no height."""
+    readable = set(_HEIGHT_FIELDS) | set(_TOP_FIELDS) | set(_LEVELS_FIELDS)
+    return [f for f in fields if _norm(f) in readable]
+
 
 def resolve_feature_height_with_source(
     feat,

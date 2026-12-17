@@ -43,7 +43,7 @@ infrared_city_gis/
 │   ├── converter.py         # Geometry conversion
 │   ├── ring_orientation.py  # Footprint rings put in GeoJSON order before extrusion, so shapefile-order buildings are not inside out (INF-1362)
 │   ├── feature_height.py    # Building height heuristics
-│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + footprint coverage note
+│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + coverage and height notes
 │   ├── epw_query.py         # Weather data via SDK weather client (+ epw_parser.py for local EPW upload)
 │   └── _geometry_io.py      # Geometry serialization helpers
 ├── models/                  # Domain models
@@ -66,7 +66,7 @@ infrared_city_gis/
 | `services/fetch.py` | Pulls building footprints from the Infrared City buildings API (`POST /v2/buildings`, GeoJson), single request with a 512 m-tile fallback |
 | `services/sdk_runner.py` | Submits area simulations through the SDK (`client.run_area`; `area_poller` then polls `check_area_state` and merges with `merge_area_jobs`), passing buildings + trees + ground materials |
 | `services/sdk_single_tile.py` | Single-tile simulation (`analyses.execute`) with the same inputs embedded in the payload |
-| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count, preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks. Also a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
+| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count, preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks. Also a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). Also an orange warning as soon as one building in the run area has an estimated height (building type or 6 m): it names the empty height field, or says the layer has none (INF-1365). `collect_qgis_area_buildings` gets the chosen layer |
 | `services/ground_materials.py` | Material catalog (registry-driven, hardcoded fallback), `ground-*` layer discovery, collect + validate for simulation |
 | `services/ground_extent.py` | The three margins that decide how far past the user's selection a ground download reaches — `ground_read_margin_m()` (how far a tile reads beyond its centre), `ground_grid_overhang_m()` (how far outside the selection a tile centre can sit) and their sum `ground_context_margin_m()` — plus `fetch_polygon_with_context()` (what we ask the SDK to download) and `ground_envelope()` (what the collector may keep). The two must agree or the context is clipped before the run. Belongs in the SDK: infrared-core#1652 |
 | `services/ground_zorder.py` | `MATERIAL_Z_ORDER` and the per-material Z offsets, mirroring the platform's canonical stacking — the UTCI model raycasts downward with `multiple_hits=False`, so the highest surface wins where layers overlap |

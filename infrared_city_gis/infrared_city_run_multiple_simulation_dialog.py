@@ -45,6 +45,7 @@ from .models.timeframes_parser import (
 from .services import single_tile_selection
 from .services.building_layer_picker import (
     describe_coverage,
+    describe_heights,
     no_candidate_note,
     populate_building_layer_dropdown,
     selected_building_layer,
@@ -324,8 +325,10 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.building_layer_info.setText(no_candidate_note(self._building_rejected))
             self.building_layer_info.setStyleSheet("color: #c0392b;")
         else:
-            self.building_layer_info.setText(describe_coverage(layer, self.polygon))
-            self.building_layer_info.setStyleSheet("")
+            heights = describe_heights(layer, self.polygon)  # INF-1365
+            note = describe_coverage(layer, self.polygon)
+            self.building_layer_info.setText("\n".join(t for t in (note, heights) if t))
+            self.building_layer_info.setStyleSheet("color: #b9770e;" if heights else "")
         ok = self.button_box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         if ok is not None:
             ok.setEnabled(layer is not None)
