@@ -241,11 +241,20 @@ ESTIMATED_SOURCES = (SOURCE_BUILDING_TYPE, SOURCE_GENERIC_DEFAULT)
 
 
 def height_field_names(fields) -> list:
-    """The names, as the layer spells them, of *fields* the resolver reads a
-    height from: a height, a top elevation or a level count. Base-elevation
-    fields are left out; on their own they give no height."""
-    readable = set(_HEIGHT_FIELDS) | set(_TOP_FIELDS) | set(_LEVELS_FIELDS)
-    return [f for f in fields if _norm(f) in readable]
+    """The names, as the layer spells them, of *fields* that hold a height in
+    metres or a level count, in the order the resolver reads them: the first
+    one is the field whose value wins.
+
+    Top- and base-elevation fields are left out. They hold elevations, not
+    heights, so "fill it with the height in metres" would be wrong advice
+    for them (INF-1365 review)."""
+    lookup = _build_lookup(fields)
+    return [lookup[c] for c in _HEIGHT_FIELDS + _LEVELS_FIELDS if c in lookup]
+
+
+def is_levels_field(name: str) -> bool:
+    """Whether *name* holds a level count (floors) rather than metres."""
+    return _norm(name) in _LEVELS_FIELDS
 
 
 def resolve_feature_height_with_source(

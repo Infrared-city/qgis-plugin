@@ -86,7 +86,7 @@ def test_one_guessed_height_is_enough_for_a_warning(project):
     note = describe_heights(layer, AREA)
     assert "1 of 3 buildings" in note
     assert '"height"' in note and "not a number" in note
-    assert "fill it" in note
+    assert 'fill "height" with the height in metres' in note
     assert "building_height" not in note, "a new field would not help: fill the one that is there"
 
 
@@ -111,16 +111,51 @@ def test_a_layer_without_a_height_field_says_what_to_add(project):
     layer = _layer(["building:string"], [{"building": "house"}, {"building": "yes"}])
     note = describe_heights(layer, AREA)
     assert "2 of 2 buildings" in note
-    assert "no height field" in note
+    assert "no height or levels field" in note
     assert "building_height" in note and "building:levels" in note
 
 
 def test_several_height_fields_are_all_named(project):
     from infrared_city_gis.services.building_layer_picker import describe_heights
 
-    layer = _layer(["height:string", "building_levels:string"], [{"height": None}])
+    layer = _layer(["building_levels:string", "height:string"], [{"height": None}])
     note = describe_heights(layer, AREA)
-    assert '"height" or "building_levels"' in note and "fill one of them" in note
+    # Listed in the order the resolver reads them, and only the first is the
+    # one to fill: a value there always wins.
+    assert '"height" or "building_levels"' in note
+    assert 'fill "height" with the height in metres' in note
+
+
+def test_a_zero_in_the_first_field_is_the_one_to_fix(project):
+    """A 0 in "height" hides building_height from the resolver, so the note
+    must not send the user to building_height (review P1)."""
+    from infrared_city_gis.services.building_layer_picker import describe_heights
+
+    layer = _layer(["building_height:double", "height:double"],
+                   [{"height": 0.0, "building_height": 12.0}])
+    note = describe_heights(layer, AREA)
+    assert "1 of 1 buildings" in note
+    assert 'fill "height"' in note and 'fill "building_height"' not in note
+
+
+def test_a_levels_field_asks_for_floors(project):
+    from infrared_city_gis.services.building_layer_picker import describe_heights
+
+    layer = _layer(["building_levels:string", "building:string"], [{"building": "house"}])
+    assert 'fill "building_levels" with the number of floors' in describe_heights(layer, AREA)
+
+
+def test_a_top_elevation_field_is_not_offered_as_a_height(project):
+    """BuildingTo holds an elevation, not a height: "fill it in metres" would
+    still give an invalid top minus base (review P1). Such a layer is told to
+    add a height field, which the resolver reads once top minus base fails."""
+    from infrared_city_gis.services.building_layer_picker import describe_heights
+
+    layer = _layer(["BuildingTo:double", "BuildingBo:double", "building:string"],
+                   [{"BuildingTo": 0.0, "BuildingBo": 100.0, "building": "house"}])
+    note = describe_heights(layer, AREA)
+    assert "BuildingTo" not in note and "BuildingBo" not in note
+    assert "no height or levels field" in note and "building_height" in note
 
 
 def test_buildings_outside_the_run_area_are_not_counted(project):
@@ -138,6 +173,6 @@ def test_buildings_outside_the_run_area_are_not_counted(project):
 def test_height_field_names_keep_the_layers_spelling(qgis_app):
     from infrared_city_gis.services.feature_height import height_field_names
 
-    assert height_field_names(["fid", "Height", "building:levels", "ht_final", "BuildingBo"]) == [
-        "Height", "building:levels",
-    ]
+    fields = ["fid", "building:levels", "Height", "ht_final", "BuildingTo", "BuildingBo"]
+    # resolver order (height before levels), the layer's spelling, no elevations
+    assert height_field_names(fields) == ["Height", "building:levels"]

@@ -64,8 +64,10 @@ a footprint comes back without a value, so a block or parcel layer there
 leaves results only on the streets. If any building in the area has no
 usable height, the note warns before the run: its height is then estimated
 from the building type, or 6 m. Heights are read from a numeric `height` or
-`building_height` field (metres) or `building:levels` (floors); the note names
-the field that is empty, or says the layer has none. Downloading buildings
+`building_height` field (metres) or `building:levels` (floors), and from the
+other inputs listed in [docs/architecture.md](docs/architecture.md) (more
+names, top and base elevations, 3D geometry); the note names the field to
+fill, or says the layer has none. Downloading buildings
 more than once numbers the layers: *Infrared City Buildings*,
 *Infrared City Buildings 2*, …
 

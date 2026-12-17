@@ -37,6 +37,7 @@ from . import tile_box_layer
 from .feature_height import (
     ESTIMATED_SOURCES,
     height_field_names,
+    is_levels_field,
     resolve_feature_height_with_source,
 )
 from .ground_materials import GROUND_LAYER_PREFIX
@@ -279,22 +280,22 @@ def describe_heights(layer: Optional[QgsVectorLayer], polygon: Optional[dict]) -
     count, estimated, fields = measured
     guess = "estimated from the building type, or 6 m"
     if fields:
-        # Fill THAT field: the resolver takes the first height field that has
-        # a number, so a 0 in "height" would hide a new building_height.
+        # Name the ONE field the resolver reads first: a value there always
+        # wins, while a 0 in it would hide a value put into any later field.
         quoted = " or ".join(f'"{name}"' for name in fields)
-        which = "it" if len(fields) == 1 else "one of them"
-        floors = any("level" in name.lower() for name in fields)
-        tail = " (a levels field takes floors)." if floors else "."
+        first = fields[0]
+        unit = "the number of floors" if is_levels_field(first) else "the height in metres"
         note = (
             f"Heights: {estimated} of {count} buildings have no usable value in "
             f"{quoted} (empty, zero or not a number), so their height is {guess}. "
-            f"For exact results, fill {which} with the height in metres{tail}"
+            f'For exact results, fill "{first}" with {unit}.'
         )
     else:
         note = (
             f"Heights: {estimated} of {count} buildings are {guess}: the layer "
-            "has no height field. For exact results, add a numeric field named "
-            "height or building_height (metres), or building:levels (floors)."
+            "has no height or levels field. For exact results, add a numeric "
+            "field named height or building_height (metres), or "
+            "building:levels (floors)."
         )
     logger.warning("Buildings layer %r: %s", layer.name(), note)
     return note
