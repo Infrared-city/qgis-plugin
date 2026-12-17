@@ -210,3 +210,15 @@ def test_the_qgis_pyarrow_has_its_compiled_modules(qgis_app):
     """The real host copy passes the disk check, or INF-1312 would be back."""
     pytest.importorskip("pyarrow")
     assert host_libs._native_missing("pyarrow") == []
+
+
+def test_a_refused_package_is_missing_without_being_imported(two_copies):
+    """On a fresh install the deps folder is empty, so importing a refused host
+    copy to see whether it is missing would load its native library after all
+    (review of #82)."""
+    host, deps = two_copies
+    _package(host, "2.5")
+    (host / PKG / "__init__.py").write_text("raise AssertionError('imported')\n", encoding="utf-8")
+
+    assert deps_bootstrap._find_missing([f"{PKG}==9.0"], skip=[PKG]) == [f"{PKG}==9.0"]
+    assert PKG not in sys.modules

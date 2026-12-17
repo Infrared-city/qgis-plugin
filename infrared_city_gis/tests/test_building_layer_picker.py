@@ -228,28 +228,50 @@ def test_same_name_and_count_still_differ_in_the_dropdown(project):
                for label in labels)
 
 
-def test_same_labels_are_told_apart_by_file_name(qgis_app):
+class _Stub:
+    def __init__(self, source, provider="ogr"):
+        self._source, self._provider = source, provider
+
+    def name(self):
+        return "buildings"
+
+    def providerType(self):
+        return self._provider
+
+    def source(self):
+        return self._source
+
+
+def test_same_labels_are_told_apart_by_file_name(qgis_app, tmp_path):
     from infrared_city_gis.services.building_layer_picker import candidate_labels
 
-    class _Stub:
-        def __init__(self, source):
-            self._source = source
-
-        def name(self):
-            return "buildings"
-
-        def providerType(self):
-            return "ogr"
-
-        def source(self):
-            return self._source
-
-    labels = candidate_labels([(_Stub("C:/data/lidar.gpkg|layername=b"), 5),
-                               (_Stub("C:/data/osm.gpkg|layername=b"), 5),
-                               (_Stub("C:/data/x.gpkg"), 7)])
+    for name in ("lidar.gpkg", "osm.gpkg"):
+        (tmp_path / name).write_bytes(b"")
+    labels = candidate_labels([(_Stub(f"{tmp_path / 'lidar.gpkg'}|layername=b"), 5),
+                               (_Stub(f"{tmp_path / 'osm.gpkg'}|layername=b"), 5),
+                               (_Stub(str(tmp_path / "x.gpkg")), 7)])
     assert labels == ["buildings — 5 in area · lidar.gpkg",
                       "buildings — 5 in area · osm.gpkg",
                       "buildings — 7 in area"]
+
+
+def test_every_one_of_several_identical_labels_is_numbered(qgis_app):
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    labels = candidate_labels([(_Stub("Polygon", "memory"), 2)] * 3)
+    assert labels == [f"buildings — 2 in area · temporary layer ({n})" for n in (1, 2, 3)]
+
+
+def test_a_connection_string_never_reaches_the_label(qgis_app):
+    """A database or web source can hold a password or token (review of #82)."""
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    pg = "dbname='city' host=db.example port=5432 user='u' password='s3cret' table=\"public\".\"b\" (geom)"
+    wfs = "url='https://example.org/wfs?token=abc123' typename='b'"
+    labels = candidate_labels([(_Stub(pg, "postgres"), 4), (_Stub(pg, "postgres"), 4),
+                               (_Stub(wfs, "WFS"), 4)])
+    assert not any("s3cret" in label or "abc123" in label for label in labels), labels
+    assert labels[:2] == ["buildings — 4 in area · postgres (1)", "buildings — 4 in area · postgres (2)"]
 
 
 def test_layers_without_the_name_are_not_counted_when_one_qualifies(project, monkeypatch):

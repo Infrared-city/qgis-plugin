@@ -19,6 +19,7 @@ much of the run area the chosen layer covers.
 from __future__ import annotations
 
 import os
+from collections import Counter
 from typing import List, Optional, Tuple
 
 from qgis.core import (
@@ -29,6 +30,7 @@ from qgis.core import (
     QgsGeometry,
     QgsPointXY,
     QgsProject,
+    QgsProviderRegistry,
     QgsVectorLayer,
     QgsWkbTypes,
 )
@@ -150,10 +152,17 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
 def _source_hint(layer: QgsVectorLayer) -> str:
     """A short word on where *layer* comes from: its file name, or that it is
     a temporary layer."""
-    if layer.providerType() == "memory":
+    provider = layer.providerType()
+    if provider == "memory":
         return "temporary layer"
-    path = layer.source().split("|")[0]
-    return os.path.basename(path.rstrip("/\\")) or layer.providerType()
+    # Only a local file's name: a database or web source is a connection
+    # string that can hold a password or token, never shown (review of #82).
+    try:
+        path = QgsProviderRegistry.instance().decodeUri(provider, layer.source()).get("path") or ""
+    except Exception:  # noqa: BLE001 - a label hint, never a reason to fail
+        path = ""
+    name = os.path.basename(str(path).rstrip("/\\"))
+    return name if name and os.path.isfile(str(path)) else provider
 
 
 def candidate_labels(candidates: List[Tuple[QgsVectorLayer, int]]) -> List[str]:
@@ -163,12 +172,15 @@ def candidate_labels(candidates: List[Tuple[QgsVectorLayer, int]]) -> List[str]:
     plain = [f"{layer.name()} — {count} in area" for layer, count in candidates]
     labels = [f"{label} · {_source_hint(layer)}" if plain.count(label) > 1 else label
               for (layer, _count), label in zip(candidates, plain)]
-    seen: dict = {}
-    for i, label in enumerate(labels):
-        if labels.count(label) > 1:
-            seen[label] = seen.get(label, 0) + 1
-            labels[i] = f"{label} ({seen[label]})"
-    return labels
+    counts = Counter(labels)
+    seen: Counter = Counter()
+    numbered = []
+    for label in labels:
+        if counts[label] > 1:
+            seen[label] += 1
+            label = f"{label} ({seen[label]})"
+        numbered.append(label)
+    return numbered
 
 
 def default_building_layer(
