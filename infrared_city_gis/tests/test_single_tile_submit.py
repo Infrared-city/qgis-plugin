@@ -149,3 +149,43 @@ def test_the_runner_asks_right_before_execute(qgis_app, monkeypatch, armed):
     assert st.run_sdk_single_tile_async(dlg, {}, object(), still_armed=still_armed) is None
     assert calls[:2] == ["status", "asked"]
     assert ("execute" in calls) is armed
+
+
+def test_a_box_gone_from_the_tree_but_not_the_registry_counts_as_released(submit):
+    from qgis.core import QgsProject
+
+    from infrared_city_gis.services import tile_box_layer
+
+    sts, submit_single_tile, sent, warned, during = submit
+    armed = _arm(sts)
+    box = tile_box_layer.box_layer()
+    during.append(lambda: QgsProject.instance().layerTreeRoot().removeLayer(box))
+    assert submit_single_tile(None, armed.polygon, object(), armed) is None
+    assert sent == [] and QgsProject.instance().mapLayer(box.id()) is not None
+
+
+def test_cancel_during_preparation_submits_nothing(submit):
+    """OK, then Cancel before the last flush: the dialog is closed, the tile
+    still armed, and no job may go out (review of #84)."""
+    from types import SimpleNamespace
+
+    sts, submit_single_tile, sent, warned, during = submit
+    armed = _arm(sts)
+    dlg = SimpleNamespace(visible=True)
+    dlg.isVisible = lambda: dlg.visible
+    during.append(lambda: setattr(dlg, "visible", False))
+    assert submit_single_tile(dlg, armed.polygon, object(), armed) is None
+    assert sent == [] and warned == [], "the user cancelled: no message"
+
+
+def test_an_armed_tile_without_its_box_is_not_submitted(submit):
+    """Every armed tile has a box on the map; without one, the map does not
+    show what the run would bill, so nothing is sent."""
+    from infrared_city_gis.services import tile_box_layer
+
+    sts, submit_single_tile, sent, warned, _ = submit
+    sts._LISTENERS.remove(tile_box_layer.sync)  # arm without drawing the box
+    armed = _arm(sts)
+    assert tile_box_layer.box_layer() is None
+    assert submit_single_tile(None, armed.polygon, object(), armed) is None
+    assert sent == []

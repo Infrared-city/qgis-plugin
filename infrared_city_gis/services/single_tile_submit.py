@@ -33,22 +33,30 @@ def is_still_armed(armed) -> bool:
     """
     if armed is None or single_tile_selection.current() is not armed:
         return False
+    # The plugin draws a box for every armed tile (initGui subscribes
+    # tile_box_layer.sync), so a tile is runnable only with its box on the map:
+    # in the registry AND visible in the layer tree. No node means the box is
+    # leaving the tree while still registered (review of #84).
     box = tile_box_layer.box_layer()
-    if box is not None:
-        node = QgsProject.instance().layerTreeRoot().findLayer(box.id())
-        if node is not None and not node.isVisible():
-            return False
-    return True
+    if box is None:
+        return False
+    node = QgsProject.instance().layerTreeRoot().findLayer(box.id())
+    return node is not None and node.isVisible()
 
 
 def submit_single_tile(dlg, polygon: dict, area, armed) -> Optional[SingleTilePoller]:
     """:func:`run_sdk_single_tile_async`, while *armed* is still the armed tile.
 
-    Returns ``None`` (a message was shown, nothing submitted) when the tile was
-    released or replaced since the dialog opened, also during the run's own
-    preparation.
+    Returns ``None`` (nothing submitted) when the tile was released or replaced
+    since the dialog opened, also during the run's own preparation, or when
+    the dialog was closed (Cancel) before the submission.
     """
     def still_armed() -> bool:
+        if dlg is not None and not dlg.isVisible():
+            # Cancelled during preparation: the user closed the dialog, so
+            # no run, and no message either (review of #84).
+            logger.warning("Single-tile run refused: the dialog was closed before submission")
+            return False
         if is_still_armed(armed):
             return True
         logger.warning("Single-tile run refused: the tile was released since the dialog opened")
