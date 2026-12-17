@@ -61,8 +61,13 @@ list is empty, Run is disabled, and a red note says what each layer lacks;
 rename your footprint layer if its name has no "building". The note under the
 dropdown says how much of the run area the footprints cover. Every cell under
 a footprint comes back without a value, so a block or parcel layer there
-leaves results only on the streets. Downloading buildings more than once
-numbers the layers: *Infrared City Buildings*, *Infrared City Buildings 2*, …
+leaves results only on the streets. If any building in the area has no
+usable height, the note warns before the run: its height is then estimated
+from the building type, or 6 m. Heights are read from a numeric `height` or
+`building_height` field (metres) or `building:levels` (floors); the note names
+the field that is empty, or says the layer has none. Downloading buildings
+more than once numbers the layers: *Infrared City Buildings*,
+*Infrared City Buildings 2*, …
 
 While a tile is picked, the **Select tile** button stays pressed, the yellow
 box stays on the map, and every simulation and **Download ground materials**
