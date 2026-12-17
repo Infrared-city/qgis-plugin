@@ -352,9 +352,9 @@ def run_sdk_single_tile_async(dlg, polygon: dict, area) -> "Optional[SingleTileP
         )
         QMessageBox.warning(
             dlg, "No Buildings",
-            "The selected tile contains no buildings, so there is nothing to "
-            "simulate. Pick a tile with buildings (and make sure the buildings "
-            "layer is active) before running.",
+            "The chosen Buildings layer has no buildings in this tile, so there "
+            "is nothing to simulate. Choose another Buildings layer in this "
+            "dialog, or pick a tile that layer covers.",
         )
         return None
     payload = payload.model_copy(update={"geometries": geometries}, deep=True)
