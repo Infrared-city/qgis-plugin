@@ -26,11 +26,13 @@ infrared_city_gis/
 │   ├── sdk_runner.py        # Area simulation via SDK run_area (+ area_poller, merge_area_jobs)
 │   ├── sdk_payloads.py      # Builds the typed SDK payload from the dialog state
 │   ├── sdk_single_tile.py   # Single-tile simulation via SDK analyses.execute
+│   ├── single_tile_submit.py # Submits a tile run only while its tile is still armed
 │   ├── single_tile_selection.py # The armed 512 m box; the toolbar toggle mirrors it
-│   ├── tile_box_layer.py        # Draws the armed box as the 'Selected tile (512 m)' layer
-│   ├── area_poller.py       # Long-poll job status
+│   ├── tile_box_layer.py        # Draws the armed box as the read-only 'Selected tile (512 m)' layer
+│   ├── area_poller.py       # Long-poll job status; submits only while the Run dialog is open and the key unchanged
 │   ├── render_state.py      # Run label + render snapshot taken from the dialog (both pollers)
-│   ├── qgis_area_buildings.py   # Collect buildings from a QGIS layer selection
+│   ├── qgis_area_buildings.py   # Collect buildings from the Run dialog's chosen Buildings layer (area + 100 m context)
+│   ├── building_context.py      # The collector's area + 100 m rule, for the height note
 │   ├── qgis_area_vegetation.py  # Collect trees (OSM species/genus → registry modelId or archetype)
 │   ├── tree_validation.py   # Tree-layer validation against the registry
 │   ├── ground_materials.py  # Ground-material catalog, ground-* discovery/collect/validate
@@ -41,8 +43,9 @@ infrared_city_gis/
 │   ├── qgis_http.py         # Direct HTTP through QGIS's network stack (proxy settings apply)
 │   ├── secret_manager.py    # API key storage (QSettings, env override)
 │   ├── converter.py         # Geometry conversion
+│   ├── ring_orientation.py  # Footprint rings put in GeoJSON order before extrusion, so shapefile-order buildings are not inside out (INF-1362)
 │   ├── feature_height.py    # Building height heuristics
-│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + footprint coverage note
+│   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + coverage and height notes
 │   ├── epw_query.py         # Weather data via SDK weather client (+ epw_parser.py for local EPW upload)
 │   └── _geometry_io.py      # Geometry serialization helpers
 ├── models/                  # Domain models
@@ -52,7 +55,7 @@ infrared_city_gis/
 ├── visualization/           # Raster rendering / styles + ground-* layer display
 ├── utils/                   # Shared utilities
 │   ├── deps_bootstrap.py    # Installs requirements.txt into the profile's deps-<hash> folder at plugin load
-│   └── host_libs.py         # Prefers QGIS's own numpy/pyarrow/shapely over the deps copies
+│   └── host_libs.py         # Prefers QGIS's own numpy/pyarrow/shapely over the deps copies; refuses an incomplete one before import
 └── i18n/                    # Translations (Qt .ts files)
 ```
 
@@ -65,14 +68,14 @@ infrared_city_gis/
 | `services/fetch.py` | Pulls building footprints from the Infrared City buildings API (`POST /v2/buildings`, GeoJson), single request with a 512 m-tile fallback |
 | `services/sdk_runner.py` | Submits area simulations through the SDK (`client.run_area`; `area_poller` then polls `check_area_state` and merges with `merge_area_jobs`), passing buildings + trees + ground materials |
 | `services/sdk_single_tile.py` | Single-tile simulation (`analyses.execute`) with the same inputs embedded in the payload |
-| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count, preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks. Also a note on how much of the run area the footprints cover (a warning above 60%, since every cell under a footprint comes back without a value). `collect_qgis_area_buildings` gets the chosen layer |
+| `services/building_layer_picker.py` | The Run dialog's **Buildings layer** dropdown: only polygon layers with "building" in the name and features in the run area, each labelled with that count (and, where two read the same, with the source), preselected on the active layer (area mode) or the fullest candidate; with none, Run is disabled and a red note lists what each layer lacks (a remote layer without "building" in its name, database or web, is named but not read for it; a layer named like buildings is always read, to count its features in the area). Also a note on how much of the run area the footprints cover, overlaps counted once (a warning above 60%, since every cell under a footprint comes back without a value). Also an orange warning as soon as one building the run sends (the area plus the collector's 100 m context, `building_context.py`) has an estimated height (building type or 6 m): it names the one height or levels field the resolver reads first as the field to fill (never a top/base elevation field), or says the layer has neither, and names features under 0.5 m, which the collector leaves out (INF-1365). `collect_qgis_area_buildings` gets the chosen layer |
 | `services/ground_materials.py` | Material catalog (registry-driven, hardcoded fallback), `ground-*` layer discovery, collect + validate for simulation |
 | `services/ground_extent.py` | The three margins that decide how far past the user's selection a ground download reaches — `ground_read_margin_m()` (how far a tile reads beyond its centre), `ground_grid_overhang_m()` (how far outside the selection a tile centre can sit) and their sum `ground_context_margin_m()` — plus `fetch_polygon_with_context()` (what we ask the SDK to download) and `ground_envelope()` (what the collector may keep). The two must agree or the context is clipped before the run. Belongs in the SDK: infrared-core#1652 |
 | `services/ground_zorder.py` | `MATERIAL_Z_ORDER` and the per-material Z offsets, mirroring the platform's canonical stacking — the UTCI model raycasts downward with `multiple_hits=False`, so the highest surface wins where layers overlap |
 | `services/area_poller.py` | Polls long-running simulation job status until done |
 | `services/ground_material_reader.py` | Runs the Overture ground-material read (`ground_materials.get_area`) on a worker thread, with an explicit time budget; refuses a second read while one still runs |
 | `services/user_errors.py` | Turns any failure into what the user sees: title, plain summary, advice, and whether tokens were charged |
-| `utils/deps_bootstrap.py` + `utils/host_libs.py` | At plugin load: `adopt_host_libs` imports QGIS's own numpy, pyarrow (with `dataset`) and shapely and keeps each that meets the SDK's minimums, **before** the `deps-<hash>` folder goes first on `sys.path`; then pip installs what is missing (every `==` pin included) and `release_rejected` drops any refused host copy the import check pulled in again. Windows QGIS's GDAL loads its own arrow.dll, so a deps pyarrow cannot load next to it (INF-1312) |
+| `utils/deps_bootstrap.py` + `utils/host_libs.py` | At plugin load: `adopt_host_libs` imports QGIS's own numpy, pyarrow (with `dataset`) and shapely (a pyarrow whose `_dataset`/`_compute`/`_fs` modules are missing on disk is refused without being imported, and the import check then counts it missing without importing it, so its libarrow never loads next to the pinned one) and keeps each that meets the SDK's minimums, **before** the `deps-<hash>` folder goes first on `sys.path`; then pip installs what is missing (every `==` pin included) and `release_rejected` drops any refused host copy the import check pulled in again. Windows QGIS's GDAL loads its own arrow.dll, so a deps pyarrow cannot load next to it (INF-1312) |
 | `models/analysis.py` | Request/response shapes for each simulation type |
 | `visualization/` | Converts raw simulation arrays → QGIS-styled raster layers; renders downloaded `ground-*` layers with registry colors |
 

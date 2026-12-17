@@ -10,6 +10,7 @@ from qgis.PyQt.QtCore import QSettings
 from shapely.geometry import Polygon
 
 from ..infrared_logger import logger
+from .ring_orientation import orient_rings
 
 try:
     import mapbox_earcut as earcut
@@ -54,7 +55,8 @@ def convert_to_local_coords(coords: List[Tuple[float, float]], center_x: float, 
 def create_building_extrusion(polygon_coords_local: List[List[float]], height: float):
     """
     Given polygon coords in local meters (list of [x,y]), create vertices and triangle indices:
-    vertices_list is flat [x,y,z, x,y,z, ...] bottom then top.
+    vertices_list is flat [x,y,z, x,y,z, ...] bottom then top. A clockwise
+    ring gives the mesh of its counter-clockwise twin (orient_rings, INF-1362).
     """
     if len(polygon_coords_local) < 3:
         return None, None
@@ -64,7 +66,8 @@ def create_building_extrusion(polygon_coords_local: List[List[float]], height: f
             poly = poly.buffer(0)
             if not poly.is_valid:
                 return None, None
-        coords = list(poly.exterior.coords[:-1])  # drop closing duplicate
+        # drop the closing duplicate, then counter-clockwise (INF-1362)
+        coords = orient_rings([list(poly.exterior.coords[:-1])])[0]
         n = len(coords)
         if n < 3:
             return None, None
@@ -84,7 +87,7 @@ def create_building_extrusion(polygon_coords_local: List[List[float]], height: f
         # top face (fan reversed winding)
         for i in range(1, n - 1):
             indices.extend([n, n + i + 1, n + i])
-        # sides (two triangles per edge)
+        # sides (two triangles per edge), outward for a counter-clockwise ring
         for i in range(n):
             ni = (i + 1) % n
             indices.extend([i, ni, i + n])
@@ -177,9 +180,13 @@ def triangulate_volume(rings: List[List[Tuple[float, float]]], height: float):
     rings: [outer_ring, hole1, hole2, ...], each ring = [(x,y), ...]
     height: extrusion height
     Returns (flat_coordinates, all_faces) or (None, None) on failure.
+    The walls face the right-hand side of each ring, so the rings are put in
+    GeoJSON order first: clockwise input gives the same mesh (INF-1362).
     """
     if not HAS_EARCUT:
         return None, None
+
+    rings = orient_rings(rings)
 
     # Flatten the input rings and identify hole start indices
     flattened_rings, hole_start_indices = flatten_rings(rings)

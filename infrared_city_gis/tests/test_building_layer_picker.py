@@ -204,3 +204,150 @@ def test_a_ground_layer_is_never_a_candidate(project):
     candidates, rejected = building_candidates(_run_area())
     assert candidates == []
     assert not any("ground-building" in r for r in rejected)
+
+
+def test_same_name_and_count_still_differ_in_the_dropdown(project):
+    """Two versions of one layer, same name and same count, with different
+    heights: the entries must not look alike, since the pick changes a paid
+    result (review of #81)."""
+    from qgis.PyQt.QtWidgets import QComboBox
+
+    from infrared_city_gis.services.building_layer_picker import (
+        populate_building_layer_dropdown,
+    )
+
+    a = _layer("Infrared City Buildings", [INSIDE])
+    b = _layer("Infrared City Buildings", [INSIDE])
+    project.addMapLayers([a, b])
+
+    combo = QComboBox()
+    populate_building_layer_dropdown(combo, _run_area())
+    labels = [combo.itemText(i) for i in range(combo.count())]
+    assert len(set(labels)) == 2, labels
+    assert all(label.startswith("Infrared City Buildings — 1 in area · temporary layer")
+               for label in labels)
+
+
+class _Stub:
+    def __init__(self, source, provider="ogr"):
+        self._source, self._provider = source, provider
+
+    def name(self):
+        return "buildings"
+
+    def providerType(self):
+        return self._provider
+
+    def source(self):
+        return self._source
+
+
+def test_same_labels_are_told_apart_by_file_name(qgis_app, tmp_path):
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    for name in ("lidar.gpkg", "osm.gpkg"):
+        (tmp_path / name).write_bytes(b"")
+    labels = candidate_labels([(_Stub(f"{tmp_path / 'lidar.gpkg'}|layername=b"), 5),
+                               (_Stub(f"{tmp_path / 'osm.gpkg'}|layername=b"), 5),
+                               (_Stub(str(tmp_path / "x.gpkg")), 7)])
+    assert labels == ["buildings — 5 in area · lidar.gpkg",
+                      "buildings — 5 in area · osm.gpkg",
+                      "buildings — 7 in area"]
+
+
+def test_every_one_of_several_identical_labels_is_numbered(qgis_app):
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    labels = candidate_labels([(_Stub("Polygon", "memory"), 2)] * 3)
+    assert labels == [f"buildings — 2 in area · temporary layer ({n})" for n in (1, 2, 3)]
+
+
+def test_a_connection_string_never_reaches_the_label(qgis_app):
+    """A database or web source can hold a password or token (review of #82)."""
+    from infrared_city_gis.services.building_layer_picker import candidate_labels
+
+    pg = "dbname='city' host=db.example port=5432 user='u' password='s3cret' table=\"public\".\"b\" (geom)"
+    wfs = "url='https://example.org/wfs?token=abc123' typename='b'"
+    labels = candidate_labels([(_Stub(pg, "postgres"), 4), (_Stub(pg, "postgres"), 4),
+                               (_Stub(wfs, "WFS"), 4)])
+    assert not any("s3cret" in label or "abc123" in label for label in labels), labels
+    assert labels[:2] == ["buildings — 4 in area · postgres (1)", "buildings — 4 in area · postgres (2)"]
+
+
+def test_layers_without_the_name_are_not_counted_when_one_qualifies(project, monkeypatch):
+    """A slow remote polygon layer that can never be the buildings must not be
+    queried on the UI thread while a named layer qualifies (review of #81)."""
+    from infrared_city_gis.services import building_layer_picker as picker
+
+    project.addMapLayers([_layer("Infrared City Buildings", [INSIDE]), _layer("parcels", [INSIDE])])
+    counted = []
+    real = picker.features_in_area
+    monkeypatch.setattr(picker, "features_in_area",
+                        lambda layer, polygon: counted.append(layer.name()) or real(layer, polygon))
+
+    candidates, _ = picker.building_candidates(_run_area())
+    assert [layer.name() for layer, _ in candidates] == ["Infrared City Buildings"]
+    assert counted == ["Infrared City Buildings"]
+
+    project.removeMapLayers([layer.id() for layer, _ in candidates])
+    counted.clear()
+    _, rejected = picker.building_candidates(_run_area())
+    assert counted == ["parcels"], "with no candidate, the others are counted to explain why"
+    assert any("'parcels': 1 feature here" in r for r in rejected)
+
+
+def test_overlapping_footprints_cover_the_area_once(project):
+    from infrared_city_gis.services.building_layer_picker import footprint_coverage
+
+    quarter = _square(LON, LAT, LON + D / 2, LAT + D / 2)
+    layer = _layer("buildings_site", [quarter, quarter])
+    project.addMapLayer(layer)
+
+    count, share = footprint_coverage(layer, _run_area())
+    assert count == 2
+    assert share == pytest.approx(0.25, abs=0.01), "two coincident footprints are not 50%"
+
+
+def test_a_remote_layer_is_not_read_to_explain_why_nothing_qualifies(project, monkeypatch):
+    """With no candidate, the note explains the other layers, but must not wait
+    on a server to do it (review of #81)."""
+    from infrared_city_gis.services import building_layer_picker as picker
+
+    local = _layer("parcels", [INSIDE])
+    project.addMapLayer(local)
+    monkeypatch.setattr(picker, "_is_remote", lambda layer: layer.name() == "parcels_wfs")
+    remote = _layer("parcels_wfs", [INSIDE])
+    project.addMapLayer(remote)
+    counted = []
+    real = picker.features_in_area
+    monkeypatch.setattr(picker, "features_in_area",
+                        lambda layer, polygon: counted.append(layer.name()) or real(layer, polygon))
+
+    candidates, rejected = picker.building_candidates(_run_area())
+    assert candidates == [] and counted == ["parcels"]
+    assert any("'parcels_wfs'" in r and "remote, not counted" in r for r in rejected)
+
+
+@pytest.mark.parametrize("provider,source,remote", [
+    ("memory", "Polygon?crs=EPSG:4326", False),
+    ("ogr", "C:/data/b.gpkg|layername=b", False),
+    ("ogr", "https://example.org/b.geojson", True),
+    ("postgres", "dbname='x' table=\"b\"", True),
+    ("WFS", "url='https://example.org/wfs'", True),
+    ("virtual", "?query=SELECT * FROM parcels", True),
+    ("ogr", "/vsizip//vsicurl/https://example.org/data.zip/b.shp", True),
+    ("ogr", "/vsizip/C:/data/b.zip/b.shp", False),
+    ("ogr", "/vsis3/bucket/b.gpkg", True),
+    ("delimitedtext", "file:///C:/data/b.csv?type=csv", False),
+])
+def test_which_layers_count_as_remote(qgis_app, provider, source, remote):
+    from infrared_city_gis.services.building_layer_picker import _is_remote
+
+    class _L:
+        def providerType(self):
+            return provider
+
+        def source(self):
+            return source
+
+    assert _is_remote(_L()) is remote

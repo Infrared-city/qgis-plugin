@@ -45,6 +45,7 @@ from .models.timeframes_parser import (
 from .services import single_tile_selection
 from .services.building_layer_picker import (
     describe_coverage,
+    describe_heights,
     no_candidate_note,
     populate_building_layer_dropdown,
     selected_building_layer,
@@ -63,8 +64,8 @@ from .services.ground_materials import (
 )
 from .services.qgis_area_buildings import collect_qgis_area_buildings
 from .services.sdk_runner import run_sdk_area_async
-from .services.sdk_single_tile import run_sdk_single_tile_async
 from .services.secret_manager import get_api_key
+from .services.single_tile_submit import submit_single_tile
 from .services.tree_layer_picker import (
     has_tree_support,
     populate_tree_layer_dropdown,
@@ -227,7 +228,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.reject()
             return
 
-        _armed = single_tile_selection.current()
+        self._armed = _armed = armed_at_open  # ONE snapshot (review of #84); re-checked at submit
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             # The stored BOX, not the hull of the buildings it selected: whole
@@ -324,8 +325,10 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.building_layer_info.setText(no_candidate_note(self._building_rejected))
             self.building_layer_info.setStyleSheet("color: #c0392b;")
         else:
-            self.building_layer_info.setText(describe_coverage(layer, self.polygon))
-            self.building_layer_info.setStyleSheet("")
+            heights = describe_heights(layer, self.polygon)  # INF-1365
+            note = describe_coverage(layer, self.polygon)
+            self.building_layer_info.setText("\n".join(t for t in (note, heights) if t))
+            self.building_layer_info.setStyleSheet("color: #b9770e;" if heights else "")
         ok = self.button_box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         if ok is not None:
             ok.setEnabled(layer is not None)
@@ -922,7 +925,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             # Single-tile mode submits ONE job via analyses.execute (≈10
             # tokens); area mode fans the polygon out across the tiler.
             if self.is_single_tile:
-                poller = run_sdk_single_tile_async(self, self.polygon, area)
+                poller = submit_single_tile(self, self.polygon, area, self._armed)
             else:
                 poller = run_sdk_area_async(self, self.polygon, area)
             if poller is None:

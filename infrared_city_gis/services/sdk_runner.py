@@ -27,8 +27,9 @@ from qgis.core import Qgis
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.utils import iface
 
+from ..exceptions import SubmissionWithdrawn
 from ..infrared_logger import logger
-from ..services.area_poller import AreaPoller
+from ..services.area_poller import AreaPoller, dialog_may_submit
 from ..services.geotiff import generate_geotiff
 from ..services.ground_materials import (
     collect_ground_materials,
@@ -372,22 +373,14 @@ def run_sdk_area_async(dlg, polygon: dict, area) -> Optional[AreaPoller]:
                     collect_ground_materials(polygon, gm_layers) or None
                 )
             except Exception as e:
-                logger.warning(
-                    "Failed to collect ground materials: %s", e,
-                    exc_info=True,
-                )
+                logger.warning("Failed to collect ground materials: %s", e, exc_info=True)
                 ground_materials = None
 
     poller = AreaPoller(
-        client=make_client(dlg.api_key),
-        polygon=polygon,
-        area=area,
-        payload=payload,
-        render_state=render_state,
-        on_render=render_area_result,
-        vegetation=vegetation,
-        ground_materials=ground_materials,
-        parent=parent,
+        client=make_client(dlg.api_key), polygon=polygon, area=area, payload=payload,
+        render_state=render_state, on_render=render_area_result, vegetation=vegetation,
+        ground_materials=ground_materials, parent=parent,
+        may_submit=lambda: dialog_may_submit(dlg),
     )
     _ACTIVE_POLLERS.append(poller)
     # Use partial-style closures so the lambda captures `poller` by value.
@@ -395,6 +388,12 @@ def run_sdk_area_async(dlg, polygon: dict, area) -> Optional[AreaPoller]:
     poller.failed.connect(lambda _msg, p=poller: _retire_poller(p))
     try:
         poller.start()
+    except SubmissionWithdrawn as e:  # nothing sent: no error dialog
+        logger.warning("AreaPoller: not submitted, %s", e)
+        _retire_poller(poller)
+        poller.deleteLater()
+        _status(f"InfraredCity: area run not submitted ({e})", level=Qgis.Warning, duration=10)
+        return None
     except Exception as e:
         # The dialog is still open: show the error there and keep it open
         # (None tells the caller so), exactly like the single-tile path.

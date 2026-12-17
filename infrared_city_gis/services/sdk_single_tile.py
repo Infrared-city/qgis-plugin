@@ -325,14 +325,16 @@ def _single_tile_geometries(area) -> dict:
     return geometries
 
 
-def run_sdk_single_tile_async(dlg, polygon: dict, area) -> "Optional[SingleTilePoller]":
+def run_sdk_single_tile_async(dlg, polygon: dict, area,
+                              still_armed: Callable[[], bool] = lambda: True) -> "Optional[SingleTilePoller]":
     """Submit a single-tile analysis via ``analyses.execute`` and poll async.
 
     Builds the payload from the dialog, attaches buildings (and vegetation
     when the analysis supports it), submits one job, and hands it to a
     :class:`SingleTilePoller`. Returns the poller, or ``None`` if payload
     validation or submission failed (a message was already shown) so the
-    caller can keep the dialog open.
+    caller can keep the dialog open. *still_armed* is asked last, right before
+    ``execute``, after every event flush (it shows its own message).
     """
     payload = _prepare_run(dlg)
     if payload is None:
@@ -352,9 +354,9 @@ def run_sdk_single_tile_async(dlg, polygon: dict, area) -> "Optional[SingleTileP
         )
         QMessageBox.warning(
             dlg, "No Buildings",
-            "The selected tile contains no buildings, so there is nothing to "
-            "simulate. Pick a tile with buildings (and make sure the buildings "
-            "layer is active) before running.",
+            "The chosen Buildings layer has no buildings in this tile, so there "
+            "is nothing to simulate. Choose another Buildings layer in this "
+            "dialog, or pick a tile that layer covers.",
         )
         return None
     payload = payload.model_copy(update={"geometries": geometries}, deep=True)
@@ -410,19 +412,16 @@ def run_sdk_single_tile_async(dlg, polygon: dict, area) -> "Optional[SingleTileP
         payload = payload.model_copy(
             update={"ground_materials": ground_materials}, deep=True,
         )
-        logger.info(
-            "Single-tile: attached ground materials (%s)",
-            ", ".join(
-                f"{k}={len(v.get('features', []))}"
-                for k, v in ground_materials.items()
-            ),
-        )
+        logger.info("Single-tile: attached ground materials (%s)", ", ".join(
+            f"{k}={len(v.get('features', []))}" for k, v in ground_materials.items()))
 
     render_state = AreaRenderState.from_dialog(dlg)
     parent = iface.mainWindow() if iface is not None else None
 
     client = make_client(dlg.api_key)
     _status("InfraredCity: submitting single-tile job…")
+    if not still_armed():  # after _status's processEvents: nothing runs in between
+        return None
     try:
         job = client.analyses.execute(payload=payload)
     except Exception as e:
