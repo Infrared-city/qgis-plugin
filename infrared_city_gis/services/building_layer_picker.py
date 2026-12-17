@@ -159,12 +159,20 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
 #: PostGIS or WFS layer underneath (review of #83).
 _LOCAL_PROVIDERS = {"memory", "ogr", "spatialite", "delimitedtext"}
 
+#: A local provider still reads over the network when its source holds one of
+#: these: a URL, or a GDAL network file system.
+_NETWORK_TOKENS = ("http://", "https://", "ftp://", "/vsicurl", "/vsis3", "/vsigs", "/vsiaz",
+                   "/vsiadls", "/vsioss", "/vsiswift", "/vsiwebhdfs", "/vsihdfs")
+
 
 def _is_remote(layer: QgsVectorLayer) -> bool:
     """Whether reading *layer* may wait on a server (database, WFS, a URL)."""
     if layer.providerType() not in _LOCAL_PROVIDERS:
         return True
-    return layer.source().lower().startswith(("http:", "https:", "/vsicurl", "wfs:", "pg:"))
+    source = layer.source().lower()
+    # Anywhere in the source, not only at its start: GDAL chains paths, as in
+    # /vsizip//vsicurl/https://example.org/data.zip (review of #83).
+    return source.startswith(("wfs:", "pg:")) or any(tok in source for tok in _NETWORK_TOKENS)
 
 
 def _source_hint(layer: QgsVectorLayer) -> str:

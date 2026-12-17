@@ -335,6 +335,10 @@ def test_a_remote_layer_is_not_read_to_explain_why_nothing_qualifies(project, mo
     ("postgres", "dbname='x' table=\"b\"", True),
     ("WFS", "url='https://example.org/wfs'", True),
     ("virtual", "?query=SELECT * FROM parcels", True),
+    ("ogr", "/vsizip//vsicurl/https://example.org/data.zip/b.shp", True),
+    ("ogr", "/vsizip/C:/data/b.zip/b.shp", False),
+    ("ogr", "/vsis3/bucket/b.gpkg", True),
+    ("delimitedtext", "file:///C:/data/b.csv?type=csv", False),
 ])
 def test_which_layers_count_as_remote(qgis_app, provider, source, remote):
     from infrared_city_gis.services.building_layer_picker import _is_remote
