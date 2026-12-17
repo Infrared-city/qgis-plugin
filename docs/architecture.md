@@ -29,7 +29,7 @@ infrared_city_gis/
 │   ├── single_tile_submit.py # Submits a tile run only while its tile is still armed
 │   ├── single_tile_selection.py # The armed 512 m box; the toolbar toggle mirrors it
 │   ├── tile_box_layer.py        # Draws the armed box as the read-only 'Selected tile (512 m)' layer
-│   ├── area_poller.py       # Long-poll job status
+│   ├── area_poller.py       # Long-poll job status; submits only while the Run dialog is open and the key unchanged
 │   ├── render_state.py      # Run label + render snapshot taken from the dialog (both pollers)
 │   ├── qgis_area_buildings.py   # Collect buildings from the Run dialog's chosen Buildings layer (area + 100 m context)
 │   ├── building_context.py      # The collector's area + 100 m rule, for the height note

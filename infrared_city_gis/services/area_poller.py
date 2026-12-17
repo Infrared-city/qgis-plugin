@@ -18,12 +18,15 @@ Usage::
         render_state=state,
         on_render=run_sdk_area_render,
         parent=iface.mainWindow(),  # outlives the dialog
+        may_submit=lambda: dialog_may_submit(dlg),  # re-asked just before run_area
     )
     poller.start()
     super().accept()  # close dialog right away
 
 ``start`` raises when submission fails — the dialog is still open then, so
-the caller shows the error there and keeps it open. After that the poller
+the caller shows the error there and keeps it open. It raises
+``SubmissionWithdrawn`` instead, sending nothing, when ``may_submit`` gives a
+reason after the last event flush: the dialog was closed, or the key changed. After that the poller
 emits ``finished`` (with the AreaResult) on success, ``failed`` (with a string
 message) on a polling, merge or render error.
 ``deleteLater`` is called on completion either way so the QObject is
@@ -41,7 +44,7 @@ from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 from qgis.PyQt.QtWidgets import QApplication
 from qgis.utils import iface
 
-from ..exceptions import NothingToRunError
+from ..exceptions import NothingToRunError, SubmissionWithdrawn
 from ..infrared_logger import logger
 from .render_state import AreaRenderState
 from .user_errors import UserError, describe_error, push_error, run_timed_out
@@ -110,11 +113,16 @@ class AreaPoller(QObject):
         poll_interval_ms: int = _DEFAULT_POLL_INTERVAL_MS,
         area_timeout_s: int = _DEFAULT_AREA_TIMEOUT_S,
         parent: Optional[QObject] = None,
+        may_submit: Callable[[], Optional[str]],
     ) -> None:
         # IMPORTANT: parent should outlive the dialog (e.g.
         # iface.mainWindow()), otherwise Qt GC's the poller when the
         # dialog is destroyed.
         super().__init__(parent)
+        # Asked right before run_area, after the last event flush: a reason
+        # string withdraws the submission (the dialog closed, the key changed).
+        # Required, so no caller can submit without the check (review of #81).
+        self._may_submit = may_submit
         self._client = client
         self._polygon = polygon
         self._area = area
@@ -155,6 +163,11 @@ class AreaPoller(QObject):
         in it — not close as if the run had started (it used to).
         """
         _status("InfraredCity: submitting area jobs…")
+        # _status flushes events: an Escape or Cancel queued while the run was
+        # prepared closes the dialog here, so ask only now (review of #81).
+        reason = self._may_submit()
+        if reason:
+            raise SubmissionWithdrawn(reason)
         self._schedule = self._client.run_area(
             self._payload,
             self._polygon,
@@ -327,3 +340,19 @@ class AreaPoller(QObject):
         self._timer.stop()
         self.failed.emit(msg)
         self.deleteLater()
+
+
+def dialog_may_submit(dlg) -> Optional[str]:
+    """Why *dlg*'s run must not be submitted now, or ``None`` if it may be.
+
+    The dialog was closed (Cancel or Escape during preparation), or the key in
+    use is no longer the one the client was made with, so the jobs would be
+    billed to another account than the user checked (review of #81).
+    """
+    if not dlg.isVisible():
+        return "the Run dialog was closed"
+    from .secret_manager import get_api_key
+
+    if get_api_key() != dlg.api_key:
+        return "the API key changed"
+    return None
