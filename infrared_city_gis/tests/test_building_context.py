@@ -102,3 +102,37 @@ def test_the_note_counts_what_the_collector_sends(project, crs):
     collected = set(collect_qgis_area_buildings(AREA, layer=layer).building_ids)
     assert counted == collected
     assert 0 < len(collected) < len(rows), "the rows must straddle the context edge"
+
+
+def test_a_long_diagonal_footprint_past_a_corner_is_counted(project):
+    """The collector keeps a part whose bbox reaches the context in the run's
+    frame, even when the footprint itself passes outside the corner; in a
+    projected layer CRS the provider filter must not drop it first."""
+    from qgis.core import QgsFeatureRequest
+
+    from infrared_city_gis.services.building_context import context_filter
+    from infrared_city_gis.services.qgis_area_buildings import (
+        collect_qgis_area_buildings,
+    )
+
+    x0, y0 = LON + D + 100 * M, LAT + D + 100 * 0.9e-5  # the context's NE corner
+    sliver = [(x0 + 5 * M, y0 - 140 * 0.9e-5), (x0 + 145 * M, y0 + 0 * 0.9e-5),
+              (x0 + 146 * M, y0 + 1 * 0.9e-5), (x0 + 6 * M, y0 - 139 * 0.9e-5),
+              (x0 + 5 * M, y0 - 140 * 0.9e-5)]
+    layer = _layer([(sliver, GUESS)], "EPSG:32633")
+    collected = set(collect_qgis_area_buildings(AREA, layer=layer).building_ids)
+    rect, sent = context_filter(layer, AREA)
+    counted = {f.id() for f in layer.getFeatures(QgsFeatureRequest().setFilterRect(rect))
+               if sent(f.geometry())}
+    assert counted == collected
+
+
+def test_a_building_lower_than_half_a_metre_is_not_among_the_buildings(project):
+    """The collector leaves out a footprint under 0.5 m: the note must not
+    count it as a building of the run, and says it is left out."""
+    from infrared_city_gis.services.building_layer_picker import describe_heights
+
+    rows = [(_box(LON + D / 4, LAT + D / 4), {"height": 12.0}),
+            (_box(LON + D / 2, LAT + D / 4), {"height": 0.3})]
+    note = describe_heights(_layer(rows), AREA)
+    assert note == "Heights: 1 feature is lower than 0.5 m and left out of the run."

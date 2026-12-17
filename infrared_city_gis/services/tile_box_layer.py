@@ -71,6 +71,9 @@ def _show(polygon: dict) -> None:
     feature.setGeometry(QgsGeometry.fromPolygonXY(
         [[QgsPointXY(lon, lat) for lon, lat in polygon["coordinates"][0]]]))
     layer.dataProvider().addFeatures([feature])
+    # Read-only: a run uses the stored polygon, so an outline moved with the
+    # editing tools would show a tile the run does not use (review of #81).
+    layer.setReadOnly(True)
     layer.renderer().setSymbol(QgsFillSymbol.createSimple({
         "color": "0,0,0,0", "outline_color": "#fff44f",  # lemon yellow
         "outline_width": "0.8", "outline_style": "dash",
