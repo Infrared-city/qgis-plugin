@@ -219,3 +219,32 @@ def test_a_new_pick_after_a_hidden_box_runs_again(submit):
     again = _arm(sts)
     assert not tile_box_layer.release_pending(), "a new box starts clean"
     assert submit_single_tile(None, again.polygon, object(), again) == "poller"
+
+
+def test_a_tile_picked_under_another_key_than_the_dialog_bills_is_not_submitted(submit):
+    """Key A at pick, B cached by the dialog, A back at OK: current() passes,
+    but the client would bill B (review of #84)."""
+    from types import SimpleNamespace
+
+    sts, submit_single_tile, sent, warned, _ = submit
+    armed = _arm(sts)
+    dlg = SimpleNamespace(api_key=armed.api_key + "-other", isVisible=lambda: True)
+    assert submit_single_tile(dlg, armed.polygon, object(), armed) is None
+    assert sent == []
+
+
+def test_the_deferred_clear_of_a_hidden_box_leaves_a_newer_pick_armed(submit, qgis_app):
+    """Hide tile A, arm tile B before the queued clear runs: the real timer
+    must not disarm B (review of #84)."""
+    from qgis.core import QgsProject
+    from qgis.PyQt.QtWidgets import QApplication
+
+    from infrared_city_gis.services import tile_box_layer
+
+    sts, submit_single_tile, sent, warned, _ = submit
+    _arm(sts)
+    QgsProject.instance().layerTreeRoot().findLayer(tile_box_layer.box_layer().id()).setItemVisibilityChecked(False)
+    newer = _arm(sts, lon=LON + 0.01)
+    for _ in range(5):
+        QApplication.processEvents()
+    assert sts.current() is newer

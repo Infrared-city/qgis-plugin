@@ -124,5 +124,13 @@ def _on_visibility_changed(_node) -> None:
         logger.info("Tile box hidden — single-tile mode released")
         _release_pending = True
         # Deferred: disarming removes this very node, which must not happen
-        # while it is still emitting the signal.
-        QTimer.singleShot(0, single_tile_selection.clear)
+        # while it is still emitting the signal. Bound to the hidden pick, so
+        # a newer pick armed before it runs is left alone (review of #84).
+        hidden = single_tile_selection.peek()
+        QTimer.singleShot(0, lambda: _clear_if(hidden))
+
+
+def _clear_if(pick) -> None:
+    """Disarm, if *pick* is still the armed tile."""
+    if pick is not None and single_tile_selection.peek() is pick:
+        single_tile_selection.clear()

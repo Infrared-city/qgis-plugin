@@ -61,7 +61,9 @@ def submit_single_tile(dlg, polygon: dict, area, armed) -> Optional[SingleTilePo
             logger.warning("Single-tile run refused: the dialog was closed before submission")
             _not_submitted()
             return False
-        if is_still_armed(armed):
+        # And picked under the key the client bills: a key changed and changed
+        # back during the dialog passes current(), not this (review of #84).
+        if is_still_armed(armed) and armed.api_key == getattr(dlg, "api_key", armed.api_key):
             return True
         logger.warning("Single-tile run refused: the tile was released since the dialog opened")
         _not_submitted()
