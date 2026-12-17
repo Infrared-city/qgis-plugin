@@ -64,8 +64,8 @@ list is empty, Run is disabled, and a red note says what each layer lacks;
 rename your footprint layer if its name has no "building". The note under the
 dropdown says how much of the run area the footprints cover. Every cell under
 a footprint comes back without a value, so a block or parcel layer there
-leaves results only on the streets. If any building in the area has no
-usable height, the note warns before the run: its height is then estimated
+leaves results only on the streets. If any building the run sends (the
+area and 100 m around it) has no usable height, the note warns before the run: its height is then estimated
 from the building type, or 6 m. Heights are read from a numeric `height` or
 `building_height` field (metres) or `building:levels` (floors), and from
 other common height names, top and base elevations or 3D geometry; the note

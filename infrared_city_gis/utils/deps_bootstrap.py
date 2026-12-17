@@ -5,7 +5,7 @@ import shutil
 import subprocess  # nosec B404 - see _pip_install for why a subprocess is required
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from .host_libs import adopt_host_libs, refused_without_copy, release_rejected
 
@@ -165,11 +165,22 @@ def _base_pkg_name(spec: str) -> str:
     return "".join(name_chars).strip().replace("-", "_")
 
 
-def _find_missing(packages: List[str]) -> List[str]:
+def _find_missing(packages: List[str], skip: Iterable[str] = ()) -> List[str]:
+    """The specs in *packages* that do not import.
+
+    A package in *skip* counts as missing without an import: a host copy that
+    ``adopt_host_libs`` refused and that has no deps copy yet. Importing it
+    here would load the very native library the refusal kept out, and the
+    pinned copy pip installs next would load a second one (review of #82).
+    """
+    skip = set(skip)
     missing: List[str] = []
     for spec in packages:
         base = _base_pkg_name(spec)
         if not base:
+            continue
+        if base in skip:
+            missing.append(spec)
             continue
         try:
             __import__(base)
@@ -365,13 +376,14 @@ def ensure_deps(plugin_name: str = "infrared_city_gis") -> None:
         _log.warning("could not check QGIS's own numpy/pyarrow/shapely: %s", e)
     _ensure_sys_path()
     reqs = _read_requirements()
-    missing = _add_refused(_find_missing(reqs), refused_without_copy(str(_deps_dir())), reqs)
+    refused = refused_without_copy(str(_deps_dir()))
+    missing = _add_refused(_find_missing(reqs, skip=refused), refused, reqs)
     if missing:
         _pip_install(_with_pins(missing, reqs))
     # _find_missing may have re-imported a host copy adopt_host_libs refused.
     release_rejected(str(_deps_dir()))
     try:
-        if not _find_missing(reqs):
+        if not _find_missing(reqs, skip=refused_without_copy(str(_deps_dir()))):
             _marker().write_text("ok", encoding="utf-8")
     except Exception as e:
         # Non-fatal if the marker can't be written — the next start just

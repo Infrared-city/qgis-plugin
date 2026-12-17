@@ -52,7 +52,7 @@ is extruded as buildings. It lists only polygon layers with "building" in the
 name and features in the area, each with its count. Cells under
 those footprints come back without a value, so a block or parcel layer there
 leaves results only on the streets.
-If a building in the area has no usable height, the dialog warns: its
+If a building in or within 100 m of the area has no usable height, the dialog warns: its
 height is then estimated. Heights come from a numeric "height" or
 "building_height" field (metres) or "building:levels" (floors).
 

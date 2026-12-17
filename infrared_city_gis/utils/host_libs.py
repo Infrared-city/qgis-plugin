@@ -42,6 +42,17 @@ HOST_PACKAGES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 )
 
 
+#: Compiled modules a host copy must ship, looked for on disk BEFORE it is
+#: imported. A pyarrow without ``_dataset`` (macOS QGIS 4) would otherwise load
+#: its native libarrow during the probe, and the pinned copy imported after it
+#: would load a second libarrow into the same process (review of #81). A
+#: package not named here, or one whose folder cannot be found, is probed as
+#: before. Every Windows QGIS from 3.40.12 to 4.2.3 ships all three.
+NATIVE_MODULES = {
+    "pyarrow": ("_dataset", "_compute", "_fs"),
+}
+
+
 #: Packages whose host copy was probed and refused this session, so that
 #: :func:`release_rejected` can drop a later re-import of it (see there).
 _REJECTED: set = set()
@@ -123,6 +134,12 @@ def adopt_host_libs(deps_dir: str) -> List[str]:
                 continue  # ours from an earlier load this session
             if loaded is None and not _host_has(name):
                 continue
+            missing = _native_missing(name) if loaded is None else []
+            if missing:
+                _log.info("QGIS's %s lacks %s; the plugin's copy is used, and QGIS's "
+                          "is never imported", name, ", ".join(missing))
+                _REJECTED.add(name)
+                continue
             version = _probe(name, floor, submodules)
             if version is None:
                 if loaded is None:  # QGIS itself never imported it: ours to undo
@@ -177,3 +194,29 @@ def _host_has(name: str) -> bool:
         return find_spec(name) is not None
     except (ImportError, ValueError):
         return False
+
+
+def _native_missing(name: str) -> List[str]:
+    """The compiled modules of :data:`NATIVE_MODULES` that the importable *name*
+    lacks on disk, found without importing it; empty when unsure."""
+    wanted = NATIVE_MODULES.get(name, ())
+    if not wanted:
+        return []
+    try:
+        from importlib.machinery import EXTENSION_SUFFIXES
+        from importlib.util import find_spec
+        spec = find_spec(name)
+        folders = list(spec.submodule_search_locations or []) if spec else []
+    except (ImportError, ValueError):
+        return []
+    if not folders:
+        return []
+    present = set()
+    for folder in folders:
+        try:
+            files = os.listdir(folder)
+        except OSError:
+            return []
+        present.update(f for f in files if any(f.endswith(sfx) for sfx in EXTENSION_SUFFIXES))
+    return [mod for mod in wanted
+            if not any(f.startswith(mod + ".") for f in present)]
