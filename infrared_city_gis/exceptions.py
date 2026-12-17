@@ -158,3 +158,8 @@ class ApiKeyCheckRefused(InfraredAPIError):
             self.detail += f"\n\nServer message: {server_message}"
         # Re-run so str(exc) reflects the final title.
         Exception.__init__(self, f"[HTTP {status_code}] {self.title}")
+
+
+class SubmissionWithdrawn(Exception):
+    """A run was not submitted: the dialog closed or the key changed just
+    before submission. Nothing was sent, so nothing was charged."""
