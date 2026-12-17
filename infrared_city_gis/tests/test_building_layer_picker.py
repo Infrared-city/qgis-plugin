@@ -334,6 +334,7 @@ def test_a_remote_layer_is_not_read_to_explain_why_nothing_qualifies(project, mo
     ("ogr", "https://example.org/b.geojson", True),
     ("postgres", "dbname='x' table=\"b\"", True),
     ("WFS", "url='https://example.org/wfs'", True),
+    ("virtual", "?query=SELECT * FROM parcels", True),
 ])
 def test_which_layers_count_as_remote(qgis_app, provider, source, remote):
     from infrared_city_gis.services.building_layer_picker import _is_remote

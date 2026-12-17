@@ -155,7 +155,9 @@ def building_candidates(polygon: Optional[dict]) -> Tuple[List[Tuple[QgsVectorLa
     return candidates, rejected
 
 
-_LOCAL_PROVIDERS = {"memory", "ogr", "spatialite", "delimitedtext", "virtual"}
+#: Providers that read local data. Not "virtual": a virtual layer can query a
+#: PostGIS or WFS layer underneath (review of #83).
+_LOCAL_PROVIDERS = {"memory", "ogr", "spatialite", "delimitedtext"}
 
 
 def _is_remote(layer: QgsVectorLayer) -> bool:
