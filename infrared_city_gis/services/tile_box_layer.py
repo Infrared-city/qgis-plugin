@@ -35,6 +35,9 @@ LAYER_NAME = "Selected tile (512 m)"
 
 _layer_id: Optional[str] = None
 _watching = False
+#: Set the moment the box is hidden, before the deferred clear runs, so a box
+#: shown again within the same turn still counts as released (review of #84).
+_release_pending = False
 
 
 def sync() -> None:
@@ -43,6 +46,11 @@ def sync() -> None:
     armed = single_tile_selection.peek()
     if armed is not None:
         _show(armed.polygon)
+
+
+def release_pending() -> bool:
+    """Whether hiding the box already released the tile, its clear still queued."""
+    return _release_pending
 
 
 def box_layer() -> Optional[QgsVectorLayer]:
@@ -65,7 +73,8 @@ def unwatch() -> None:
 
 
 def _show(polygon: dict) -> None:
-    global _layer_id, _watching
+    global _layer_id, _watching, _release_pending
+    _release_pending = False  # a new box: a new pick, nothing queued for it
     layer = QgsVectorLayer("Polygon?crs=EPSG:4326", LAYER_NAME, "memory")
     feature = QgsFeature()
     feature.setGeometry(QgsGeometry.fromPolygonXY(
@@ -108,10 +117,12 @@ def _on_layers_removed(layer_ids) -> None:
 
 
 def _on_visibility_changed(_node) -> None:
+    global _release_pending
     # Any node: unticking a group that holds the box hides it too.
     node = QgsProject.instance().layerTreeRoot().findLayer(_layer_id) if _layer_id else None
     if node is not None and not node.isVisible():
         logger.info("Tile box hidden — single-tile mode released")
+        _release_pending = True
         # Deferred: disarming removes this very node, which must not happen
         # while it is still emitting the signal.
         QTimer.singleShot(0, single_tile_selection.clear)

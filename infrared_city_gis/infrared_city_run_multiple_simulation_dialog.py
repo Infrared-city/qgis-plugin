@@ -228,7 +228,7 @@ class InfraredCityRunMultipleSimulationDialog(QtWidgets.QDialog, FORM_CLASS):
             self.reject()
             return
 
-        self._armed = _armed = single_tile_selection.current()  # re-checked at submit
+        self._armed = _armed = armed_at_open  # ONE snapshot (review of #84); re-checked at submit
         self.is_single_tile = _armed is not None
         if self.is_single_tile:
             # The stored BOX, not the hull of the buildings it selected: whole

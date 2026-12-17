@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from qgis.core import QgsProject
+from qgis.core import Qgis, QgsProject
 from qgis.PyQt.QtWidgets import QMessageBox
+from qgis.utils import iface
 
 from ..infrared_logger import logger
 from . import single_tile_selection, tile_box_layer
@@ -32,6 +33,8 @@ def is_still_armed(armed) -> bool:
     the selection only on the next event-loop turn.
     """
     if armed is None or single_tile_selection.current() is not armed:
+        return False
+    if tile_box_layer.release_pending():  # hidden this turn, its clear still queued
         return False
     # The plugin draws a box for every armed tile (initGui subscribes
     # tile_box_layer.sync), so a tile is runnable only with its box on the map:
@@ -56,10 +59,12 @@ def submit_single_tile(dlg, polygon: dict, area, armed) -> Optional[SingleTilePo
             # Cancelled during preparation: the user closed the dialog, so
             # no run, and no message either (review of #84).
             logger.warning("Single-tile run refused: the dialog was closed before submission")
+            _not_submitted()
             return False
         if is_still_armed(armed):
             return True
         logger.warning("Single-tile run refused: the tile was released since the dialog opened")
+        _not_submitted()
         QMessageBox.warning(
             dlg, "Tile No Longer Selected",
             "The tile picked for this run is no longer selected: its box was "
@@ -71,3 +76,11 @@ def submit_single_tile(dlg, polygon: dict, area, armed) -> Optional[SingleTilePo
     if not still_armed():
         return None
     return run_sdk_single_tile_async(dlg, polygon, area, still_armed=still_armed)
+
+
+def _not_submitted() -> None:
+    """Replace the runner's "submitting…" message: no job went out (review of #84)."""
+    if iface is not None:
+        iface.messageBar().clearWidgets()
+        iface.messageBar().pushMessage("InfraredCity", "single-tile run not submitted",
+                                       level=Qgis.Warning, duration=10)

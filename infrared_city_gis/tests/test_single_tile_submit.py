@@ -189,3 +189,33 @@ def test_an_armed_tile_without_its_box_is_not_submitted(submit):
     assert tile_box_layer.box_layer() is None
     assert submit_single_tile(None, armed.polygon, object(), armed) is None
     assert sent == []
+
+
+def test_a_box_hidden_and_shown_again_before_its_clear_counts_as_released(submit):
+    """The visibility handler queues an unconditional clear; showing the box
+    again in the same turn must not let the run through (review of #84)."""
+    from qgis.core import QgsProject
+
+    from infrared_city_gis.services import tile_box_layer
+
+    sts, submit_single_tile, sent, warned, during = submit
+    armed = _arm(sts)
+    node = QgsProject.instance().layerTreeRoot().findLayer(tile_box_layer.box_layer().id())
+    during.append(lambda: (node.setItemVisibilityChecked(False), node.setItemVisibilityChecked(True)))
+    assert submit_single_tile(None, armed.polygon, object(), armed) is None
+    assert sent == []
+
+
+def test_a_new_pick_after_a_hidden_box_runs_again(submit):
+    from qgis.core import QgsProject
+
+    from infrared_city_gis.services import tile_box_layer
+
+    sts, submit_single_tile, sent, warned, _ = submit
+    _arm(sts)
+    QgsProject.instance().layerTreeRoot().findLayer(tile_box_layer.box_layer().id()).setItemVisibilityChecked(False)
+    assert tile_box_layer.release_pending()
+    sts.clear()  # what the queued clear does
+    again = _arm(sts)
+    assert not tile_box_layer.release_pending(), "a new box starts clean"
+    assert submit_single_tile(None, again.polygon, object(), again) == "poller"
