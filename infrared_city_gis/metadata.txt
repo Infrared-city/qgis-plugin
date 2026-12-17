@@ -20,7 +20,7 @@ qgisMinimumVersion=3.44
 # docs/manual-testing.md round has passed there. See CLAUDE.md, Stack.
 qgisMaximumVersion=3.99
 description=Run urban climate simulations (wind, thermal comfort, solar) directly from QGIS using the infrared.city platform.
-version=1.2.0
+version=1.2.1
 author=infrared.city
 email=connectors@infrared.city
 
@@ -33,7 +33,15 @@ repository=https://github.com/Infrared-city/qgis-plugin
 # Recommended items:
 
 hasProcessingProvider=no
-changelog=1.2.0
+changelog=1.2.1
+    - Fix: thermal comfort (UTCI) showed values only on the streets for buildings drawn clockwise. Their footprints were sent to the server inside out; ring order no longer matters
+    - Fix: ground materials work again on a fresh Windows install. The plugin now uses the pyarrow, numpy and shapely that QGIS ships before installing its own copies
+    - The buildings layer is chosen in the Run dialog, never by its name. The list shows only polygon layers with "building" in the name and features in the area, each with its count and how much of the area its footprints cover
+    - The Run dialog warns when building heights will be estimated, and names the field to fill (for example "height"). OSM buildings downloaded by the plugin carry their heights and get no warning
+    - Single tile: the picked tile is shown as a yellow box on its own layer and stays selected until you hide or remove it. A run is sent only while that tile is still selected and the API key unchanged
+    - Fix: an area run cancelled while it was being prepared no longer submits (and charges for) its jobs
+    - Single-tile results use their own legend range, like area runs; values above the top of the legend take the top colour instead of turning white
+    1.2.0
     - Important: this release moves the plugin off a server the platform is retiring. Earlier versions will stop being able to download ground materials, weather data and material registries once that happens — please update.
     - Ground materials now cover the edges of your simulation. The download reaches about 800 m beyond your selection, because every simulation tile reads surfaces well outside itself; without that band the edge of a result was computed as if the ground materials were not there. The ground-* layers you get back are correspondingly larger than the area you picked, and the download takes longer.
     - Fix: QGIS could crash on exit after downloading ground materials
