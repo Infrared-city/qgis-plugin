@@ -41,6 +41,7 @@ infrared_city_gis/
 │   ├── qgis_http.py         # Direct HTTP through QGIS's network stack (proxy settings apply)
 │   ├── secret_manager.py    # API key storage (QSettings, env override)
 │   ├── converter.py         # Geometry conversion
+│   ├── ring_orientation.py  # Footprint rings put in GeoJSON order before extrusion, so shapefile-order buildings are not inside out (INF-1362)
 │   ├── feature_height.py    # Building height heuristics
 │   ├── building_layer_picker.py # Run dialog's Buildings layer dropdown + footprint coverage note
 │   ├── epw_query.py         # Weather data via SDK weather client (+ epw_parser.py for local EPW upload)
